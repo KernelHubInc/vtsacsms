@@ -21,7 +21,8 @@ final class NotificationDeviceController extends Controller
         $authToken = $user->currentAccessToken();
         abort_unless($authToken instanceof MobileAccessToken, 403);
 
-        $registry->register($user, $authToken, (string) $request->validated('installation_id'), (string) $request->validated('platform'));
+        $registry->register($user, $authToken, (string) $request->validated('installation_id'),
+            (string) $request->validated('platform'), $request->validated('completion_voice'));
 
         return response()->json([], 204);
     }

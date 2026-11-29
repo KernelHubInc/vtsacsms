@@ -4758,6 +4758,11 @@ export interface operations {
                     /** @enum {string} */
                     platform: "android" | "web" | "ios";
                     installation_id: string;
+                    /**
+                     * @description Optional completion voice. Omit when bundled charging sounds are unavailable.
+                     * @enum {string}
+                     */
+                    completion_voice?: "en" | "tl" | "off";
                 };
             };
         };

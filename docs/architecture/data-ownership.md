@@ -1,5 +1,9 @@
 # Data Ownership and Bounded Contexts
 
+## Charging completion notifications
+
+Notifications owns installation language preference and `charging_completion_deliveries`. Charging invokes the existing `ChargingSummaryQueue` application contract after successful settlement; Identity supplies eligible subject-bound tokens through `PushRecipientQuery`. No cross-context model writes or network calls inside the settlement transaction are introduced. See [ADR 0042](decisions/0042-charging-completion-voice.md) for privacy, retry, retention and staging activation.
+
 ## Vehicle reporting query contract (2026-10-27)
 
 `Reporting/Application/VehicleReportQuery` is a read-only operational projection over Assets driver vehicles/garages, Charging sessions/customer attribution, Locations sites, Organizations charging-account names/types and Identity display names. It explicitly joins tenant identifiers, intersects every required permission at each site, and never writes these source tables. It exports current vehicle metadata and frozen session attribution IDs, not an invented historical vehicle snapshot. Only tenant-wide authorized readers may list unvisited vehicles. No contact information, decrypted plate or KYC data is projected. Assets owns normalization of free-text brand/model, including its resumable tenant-scoped backfill. See the [report catalog](../product/report-catalog.md) for semantics and access rules.
