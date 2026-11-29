@@ -52,7 +52,8 @@ class AppNodeComposeRolesTest(unittest.TestCase):
         for source in (STAGING_ENV_FILE, ENV_FILE):
             env = os.environ.copy()
             for key in ("GOOGLE_SIGN_IN_ENABLED", "GOOGLE_SIGN_IN_TENANT_ID",
-                        "GOOGLE_SIGN_IN_SERVER_CLIENT_ID", "GOOGLE_SIGN_IN_ANDROID_CLIENT_ID"):
+                        "GOOGLE_SIGN_IN_SERVER_CLIENT_ID", "GOOGLE_SIGN_IN_ANDROID_CLIENT_ID",
+                        "GOOGLE_SIGN_IN_ADDITIONAL_ANDROID_CLIENT_IDS"):
                 env.pop(key, None)
             result = subprocess.run(
                 ["docker", "compose", "--env-file", str(source), "-f", str(COMPOSE),
@@ -62,7 +63,7 @@ class AppNodeComposeRolesTest(unittest.TestCase):
             configured = json.loads(result.stdout)["services"]["platform"]["environment"]
             self.assertEqual(configured["GOOGLE_SIGN_IN_ENABLED"], "false")
             for key in ("GOOGLE_SIGN_IN_TENANT_ID", "GOOGLE_SIGN_IN_SERVER_CLIENT_ID",
-                        "GOOGLE_SIGN_IN_ANDROID_CLIENT_ID"):
+                        "GOOGLE_SIGN_IN_ANDROID_CLIENT_ID", "GOOGLE_SIGN_IN_ADDITIONAL_ANDROID_CLIENT_IDS"):
                 self.assertEqual(configured[key], "")
 
     def test_google_settings_reach_each_enabled_laravel_service(self):
@@ -71,6 +72,7 @@ class AppNodeComposeRolesTest(unittest.TestCase):
             "GOOGLE_SIGN_IN_TENANT_ID": "01J0000000VTSADEMA00000000",
             "GOOGLE_SIGN_IN_SERVER_CLIENT_ID": "staging-server.apps.googleusercontent.com",
             "GOOGLE_SIGN_IN_ANDROID_CLIENT_ID": "staging-android.apps.googleusercontent.com",
+            "GOOGLE_SIGN_IN_ADDITIONAL_ANDROID_CLIENT_IDS": "staging-previous.apps.googleusercontent.com,staging-new.apps.googleusercontent.com",
         }
         env = {**os.environ, **settings, "COMPOSE_PROFILES": "worker,scheduler,ocpp"}
         result = subprocess.run(

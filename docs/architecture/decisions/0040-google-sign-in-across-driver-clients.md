@@ -30,6 +30,14 @@ Acceptance includes Google chooser cancellation, existing password linking, new 
 
 This extends ADR 0030's client scope; its Identity ownership and linking decisions remain in force.
 
+## Play signing certificate compatibility (2026-11-29)
+
+Play Console's quantum-ready signing configuration uses a separate previous classical certificate for Android 16 and earlier. Registering only the newer classical certificate leaves those Play-installed builds without a matching Android OAuth client. Verify every certificate directly in Play Console before registering another client; do not register an upload or debug certificate as a substitute for a Play delivery certificate.
+
+Identity accepts an explicit, comma-separated `GOOGLE_SIGN_IN_ADDITIONAL_ANDROID_CLIENT_IDS` allowlist alongside the existing primary Android client. Each entry must be the exact approved OAuth client ID for the same environment and a verified app-signing certificate. This adds authorized parties only: the Web/server audience, verified signature, issuer, expiry, tenant, account, membership and MFA checks remain mandatory. Empty configuration retains the previous behavior. Removing an additional ID revokes that client's trust without removing the primary client or provider links. No wildcard clients, cross-project fallback, database migration or token logging is introduced.
+
+The production certificate correction does not reuse production clients in staging. Stage and production API processes must receive their own explicit configuration. Existing Android builds already supply the unchanged production Web/server client ID; correcting OAuth registration and the backend allowlist does not require another mobile build. Signed-device acceptance remains required after Google's configuration propagation.
+
 ## Client lifecycle correction (2026-11-25)
 
 Returning from a provider chooser must not issue private notice requests until the driver is authenticated and email-verified. Public station discovery can still refresh for guests. The same authenticated guard applies to the existing periodic notice refresh.
