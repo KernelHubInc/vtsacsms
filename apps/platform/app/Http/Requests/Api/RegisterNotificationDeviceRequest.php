@@ -19,6 +19,7 @@ final class RegisterNotificationDeviceRequest extends FormRequest
         return [
             'installation_id' => ['required', 'string', 'min:10', 'max:512'],
             'platform' => ['required', 'in:android,web,ios'],
+            'completion_voice' => ['sometimes', 'string', 'in:en,tl,off'],
         ];
     }
 }

@@ -74,24 +74,30 @@ final class FirebaseNoticeSender
         $this->expiresAt = time() + 3000;
     }
 
-    /** @param array{title: string, message: string, category: string, ttl: int} $notice
+    /** @param array{title: string, message: string, category: string, ttl: int, session_id?: string, voice?: string} $notice
      * @return array{status: string, error: ?string, delay: int}
      */
     public function send(string $installationId, string $noticeId, array $notice, string $platform = 'android'): array
     {
         $this->authenticate();
+        $completion = isset($notice['session_id']);
+        $voice = in_array($notice['voice'] ?? '', ['en', 'tl'], true) ? $notice['voice'] : 'off';
+        $sound = $voice === 'off' ? 'default' : 'charging_complete_'.$voice.'.wav';
+        $data = $completion
+            ? ['session_id' => $noticeId, 'type' => 'charging_completed', 'voice' => $voice]
+            : ['notice_id' => $noticeId, 'category' => $notice['category'], 'type' => 'driver_notice'];
         try {
             $response = Http::withToken((string) $this->accessToken)->connectTimeout(5)->timeout(15)
                 ->post('https://fcm.googleapis.com/v1/projects/'.rawurlencode((string) config('notice_push.project_id')).'/messages:send', [
                     'message' => [
                         'fid' => $installationId,
                         'notification' => ['title' => $notice['title'], 'body' => $notice['message']],
-                        'data' => ['notice_id' => $noticeId, 'category' => $notice['category'], 'type' => 'driver_notice'],
+                        'data' => $data,
                         ...($platform === 'ios' ? ['apns' => [
                             'headers' => ['apns-topic' => (string) config('notice_push.ios_bundle_id'),
                                 'apns-push-type' => 'alert', 'apns-priority' => '10',
                                 'apns-expiration' => (string) now()->addSeconds($notice['ttl'])->timestamp],
-                            'payload' => ['aps' => ['sound' => 'default', 'thread-id' => 'driver-notices']],
+                            'payload' => ['aps' => ['sound' => $sound, 'thread-id' => $completion ? 'charging-completed' : 'driver-notices']],
                         ]] : ($platform === 'web' ? ['webpush' => [
                             'headers' => ['TTL' => (string) $notice['ttl'], 'Urgency' => 'high'],
                             'notification' => ['tag' => 'notice-'.$noticeId,
@@ -99,7 +105,9 @@ final class FirebaseNoticeSender
                             'fcm_options' => ['link' => rtrim((string) config('app.url'), '/').'/mobile/#/updates'],
                         ]] : ['android' => ['priority' => 'high', 'ttl' => $notice['ttl'].'s',
                             'restricted_package_name' => config('notice_push.android_package'),
-                            'notification' => ['tag' => 'notice-'.$noticeId, 'channel_id' => 'driver_notices']]])),
+                            'notification' => ['tag' => ($completion ? 'charging-' : 'notice-').$noticeId,
+                                'channel_id' => $completion ? 'charging_completion_'.$voice.'_v1' : 'driver_notices',
+                                ...($completion ? ['sound' => $voice === 'off' ? 'default' : 'charging_complete_'.$voice] : [])]]])),
                     ],
                 ]);
         } catch (ConnectionException) {

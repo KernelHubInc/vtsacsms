@@ -8,6 +8,7 @@ import 'package:vtsa_mobile/design_system/components/vtsa_components.dart';
 import 'package:vtsa_mobile/design_system/theme/vtsa_tokens.dart';
 import 'package:vtsa_mobile/features/accounts/charging_account_screen.dart';
 import 'package:vtsa_mobile/features/auth/application/auth_controller.dart';
+import 'package:vtsa_mobile/features/charging/presentation/completion_voice_card.dart';
 
 class AccountScreen extends StatelessWidget {
   const AccountScreen({required this.dependencies, super.key});
@@ -44,6 +45,10 @@ class AccountScreen extends StatelessWidget {
               ),
             ] else ...[
               ChargingAccountSelector(dependencies: dependencies),
+              if (dependencies.completionVoice?.supported == true) ...[
+                CompletionVoiceCard(controller: dependencies.completionVoice!),
+                const SizedBox(height: VtsaSpacing.md),
+              ],
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(

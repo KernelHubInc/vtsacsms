@@ -89,6 +89,67 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'completion registration syncs language and routes separately from notices',
+    () async {
+      final requests = <RequestOptions>[];
+      final received = <(String, bool)>[];
+      var voice = 'tl';
+      var notices = 0;
+      final messaging = _Messaging();
+      final push = FirebaseNoticePushRegistration(
+        client: ApiClient(
+          baseUrl: Uri.parse('https://example.test'),
+          tokenStore: MemoryTokenStore(),
+          dio: Dio()
+            ..interceptors.add(
+              InterceptorsWrapper(
+                onRequest: (request, handler) {
+                  requests.add(request);
+                  handler.resolve(
+                    Response<void>(requestOptions: request, statusCode: 204),
+                  );
+                },
+              ),
+            ),
+        ),
+        messaging: messaging,
+        platform: TargetPlatform.android,
+        completionVoice: () => voice,
+        onChargingCompleted: (session, opened) async {
+          received.add((session, opened));
+        },
+        onNotice: () async {
+          notices++;
+        },
+      );
+      await push.register();
+      expect((requests.single.data as Map)['completion_voice'], 'tl');
+      voice = 'off';
+      expect(await push.updateCompletionVoice(), isTrue);
+      expect((requests.last.data as Map)['completion_voice'], 'off');
+      const message = RemoteMessage(
+        data: {
+          'type': 'charging_completed',
+          'session_id': '01m8kkwemv86zpxsegxn3djk84',
+        },
+      );
+      await push.handleMessage(message, opened: false);
+      await push.handleMessage(message, opened: true);
+      expect(received, [
+        ('01m8kkwemv86zpxsegxn3djk84', false),
+        ('01m8kkwemv86zpxsegxn3djk84', true),
+      ]);
+      expect(notices, 0);
+      await push.unregister();
+      await push.handleMessage(message, opened: false);
+      expect(received, hasLength(2));
+      expect(await push.updateCompletionVoice(), isFalse);
+      push.dispose();
+      await messaging.registrations.close();
+    },
+  );
+
+  test(
     'iOS waits for APNs, registers its platform and opens Updates',
     () async {
       final requests = <RequestOptions>[];

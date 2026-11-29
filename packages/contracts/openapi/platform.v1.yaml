@@ -556,6 +556,7 @@ paths:
               properties:
                 platform: {type: string, enum: [android, web, ios]}
                 installation_id: {type: string, minLength: 10, maxLength: 512, writeOnly: true}
+                completion_voice: {type: string, enum: [en, tl, 'off'], description: 'Optional completion voice. Omit when bundled charging sounds are unavailable.'}
       responses:
         '204': {description: Installation registered idempotently.}
         '401': {$ref: '#/components/responses/Unauthenticated'}

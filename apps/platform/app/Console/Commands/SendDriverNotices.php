@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Modules\Notifications\Application\ChargingCompletionPush;
 use App\Modules\Notifications\Application\DriverNoticePush;
 use App\Modules\Notifications\Application\FirebaseNoticeSender;
 use App\Modules\Tenancy\Domain\Models\Tenant;
@@ -17,7 +18,7 @@ final class SendDriverNotices extends Command
 
     protected $description = 'Deliver opted-in, active driver notices through Firebase.';
 
-    public function handle(DriverNoticePush $push, FirebaseNoticeSender $sender): int
+    public function handle(DriverNoticePush $push, FirebaseNoticeSender $sender, ChargingCompletionPush $completion): int
     {
         try {
             if ($this->option('check')) {
@@ -28,7 +29,9 @@ final class SendDriverNotices extends Command
             }
             foreach (Tenant::query()->select(['id', 'status'])->lazyById(100) as $tenant) {
                 $push->prune((string) $tenant->getKey());
+                $completion->prune((string) $tenant->getKey());
                 if ($tenant->status === TenantStatus::Active) {
+                    $completion->deliver((string) $tenant->getKey());
                     $push->deliver((string) $tenant->getKey());
                 }
             }

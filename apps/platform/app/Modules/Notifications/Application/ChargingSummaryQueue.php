@@ -11,7 +11,7 @@ final readonly class ChargingSummaryQueue
     /** @param array<string, int|string|null> $summary */
     public function record(string $sessionId, string $subjectId, array $summary): void
     {
-        ChargingEmailDelivery::query()->firstOrCreate(
+        $delivery = ChargingEmailDelivery::query()->firstOrCreate(
             ['session_id' => $sessionId],
             [
                 'subject_id' => $subjectId,
@@ -19,5 +19,8 @@ final readonly class ChargingSummaryQueue
                 'available_at' => now('UTC'),
             ],
         );
+        if ($delivery->wasRecentlyCreated) {
+            app(ChargingCompletionPush::class)->record((string) $delivery->tenant_id, $sessionId, $subjectId);
+        }
     }
 }

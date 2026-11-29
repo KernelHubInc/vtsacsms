@@ -34,6 +34,7 @@ GoRouter createAppRouter(AppDependencies dependencies, {Uri? initialUri}) {
       dependencies.auth,
       ?dependencies.accounts,
       ?dependencies.notices,
+      ?dependencies.completionVoice,
     ]),
     redirect: (context, state) {
       final ready = dependencies.bootstrap.isReady;
@@ -66,6 +67,8 @@ GoRouter createAppRouter(AppDependencies dependencies, {Uri? initialUri}) {
         pendingWebNotice = false;
         return '/updates';
       }
+      final completedSession = dependencies.completionVoice?.takeOpenRequest();
+      if (completedSession != null) return '/activity/$completedSession';
       if (dependencies.notices?.takeOpenRequest() == true) {
         return '/updates';
       }

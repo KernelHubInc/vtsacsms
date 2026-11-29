@@ -48,6 +48,8 @@ final class FirebaseNoticePushRegistration extends ChangeNotifier
     this.saveWebPreference,
     this.vapidKey,
     this.serviceWorkerScriptPath,
+    this.completionVoice,
+    this.onChargingCompleted,
   }) : platform = platform ?? defaultTargetPlatform;
 
   final TargetPlatform platform;
@@ -62,6 +64,31 @@ final class FirebaseNoticePushRegistration extends ChangeNotifier
   final Future<void> Function(bool)? saveWebPreference;
   final String? vapidKey;
   final String? serviceWorkerScriptPath;
+  final String Function()? completionVoice;
+  final Future<void> Function(String sessionId, bool opened)?
+  onChargingCompleted;
+  String? _installationId;
+
+  Future<bool> updateCompletionVoice() async {
+    if (!_active || _installationId == null) return false;
+    return _sendInstallationId(_installationId!);
+  }
+
+  Future<void> handleMessage(
+    RemoteMessage message, {
+    required bool opened,
+  }) async {
+    if (!_active) return;
+    if (message.data['type'] == 'charging_completed') {
+      final sessionId = message.data['session_id'];
+      if (sessionId is String) {
+        await onChargingCompleted?.call(sessionId, opened);
+      }
+      return;
+    }
+    await (opened ? (onOpened ?? onNotice) : onNotice)();
+  }
+
   NoticePushStatus status = NoticePushStatus.idle;
   bool _busy = false;
   int _generation = 0;
@@ -119,11 +146,11 @@ final class FirebaseNoticePushRegistration extends ChangeNotifier
     _registrations ??= messaging.onRegistered.listen((installationId) {
       if (_active) unawaited(_sendInstallationId(installationId));
     }, onError: (Object _) {});
-    _openedMessages ??= FirebaseMessaging.onMessageOpenedApp.listen((_) {
-      if (_active) unawaited((onOpened ?? onNotice)());
+    _openedMessages ??= FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      unawaited(handleMessage(message, opened: true));
     });
-    _foregroundMessages ??= FirebaseMessaging.onMessage.listen((_) {
-      if (_active) unawaited(onNotice());
+    _foregroundMessages ??= FirebaseMessaging.onMessage.listen((message) {
+      unawaited(handleMessage(message, opened: false));
     });
 
     try {
@@ -187,7 +214,9 @@ final class FirebaseNoticePushRegistration extends ChangeNotifier
       }
       _setStatus(NoticePushStatus.enabled);
       final openingMessage = await messaging.getInitialMessage();
-      if (openingMessage != null && _active) await (onOpened ?? onNotice)();
+      if (openingMessage != null) {
+        await handleMessage(openingMessage, opened: true);
+      }
     } on Object {
       _setStatus(NoticePushStatus.failed);
     } finally {
@@ -195,21 +224,26 @@ final class FirebaseNoticePushRegistration extends ChangeNotifier
     }
   }
 
-  Future<void> _sendInstallationId(String installationId) async {
+  Future<bool> _sendInstallationId(String installationId) async {
     try {
       await client.dio.put<void>(
         '/api/v1/mobile/notification-device',
         data: {
           'platform': isBrowser ? 'web' : (_isApple ? 'ios' : 'android'),
           'installation_id': installationId,
+          if (completionVoice != null && !isBrowser)
+            'completion_voice': completionVoice!(),
         },
       );
       if (_registered?.isCompleted == false) _registered!.complete();
+      _installationId = installationId;
+      return true;
     } on DioException {
       if (_registered?.isCompleted == false) {
         _registered!.completeError(StateError('Registration failed'));
       }
       _setStatus(NoticePushStatus.failed);
+      return false;
     }
   }
 

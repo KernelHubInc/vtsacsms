@@ -26,6 +26,7 @@ import 'package:vtsa_mobile/features/auth/data/quick_unlock_store.dart';
 import 'package:vtsa_mobile/features/auth/domain/auth_repository.dart';
 import 'package:vtsa_mobile/features/auth/domain/google_auth.dart';
 import 'package:vtsa_mobile/features/charging/application/charging_controller.dart';
+import 'package:vtsa_mobile/features/charging/application/completion_voice.dart';
 import 'package:vtsa_mobile/features/charging/data/active_session_store.dart';
 import 'package:vtsa_mobile/features/charging/data/api_charging_repository.dart';
 import 'package:vtsa_mobile/features/charging/domain/charging_repository.dart';
@@ -68,6 +69,7 @@ final class AppDependencies {
     this.accounts,
     this.notices,
     this.noticePush = const NoopNoticePushRegistration(),
+    this.completionVoice,
   });
 
   factory AppDependencies.fromParts({
@@ -90,6 +92,7 @@ final class AppDependencies {
     ChargingAccountsController? accounts,
     DriverNoticeRepository? noticeRepository,
     NoticePushRegistration noticePush = const NoopNoticePushRegistration(),
+    CompletionVoiceController? completionVoice,
   }) {
     late final AuthController auth;
     String ownerId() =>
@@ -119,6 +122,7 @@ final class AppDependencies {
     var lastVerified = false;
     auth.addListener(() {
       if (auth.status == AuthStatus.guest) {
+        completionVoice?.clear();
         unawaited(noticePush.unregister());
         accounts?.clear();
         notices?.clear();
@@ -179,6 +183,7 @@ final class AppDependencies {
       accounts: accounts,
       notices: notices,
       noticePush: noticePush,
+      completionVoice: completionVoice,
     );
     String? selectedAccount;
     String? selectedPermissions;
@@ -222,6 +227,16 @@ final class AppDependencies {
       tokenStore: tokens,
     );
     late final AppDependencies dependencies;
+    final completionVoice = CompletionVoiceController(
+      preferences: preferences,
+      ownerId: () => dependencies.auth.user?.id ?? 'guest',
+      sync: () async {
+        final push = dependencies.noticePush;
+        return push is FirebaseNoticePushRegistration
+            ? push.updateCompletionVoice()
+            : false;
+      },
+    );
     NoticePushRegistration noticePush = const NoopNoticePushRegistration();
     final firebaseProject = noticeFirebaseProject(
       environment: localEnvironment.name,
@@ -251,6 +266,15 @@ final class AppDependencies {
               : null,
           onNotice: () async {
             await dependencies.notices?.refresh();
+          },
+          completionVoice: () => completionVoice.voice.code,
+          onChargingCompleted: (sessionId, opened) async {
+            if (dependencies.auth.status != AuthStatus.authenticated ||
+                dependencies.auth.needsEmailVerification) {
+              return;
+            }
+            await completionVoice.received(sessionId, opened: opened);
+            if (!opened) await dependencies.charging.refresh();
           },
           onOpened: () async {
             dependencies.notices?.requestOpen();
@@ -317,6 +341,7 @@ final class AppDependencies {
       accounts: accounts,
       noticeRepository: ApiDriverNoticeRepository(client),
       noticePush: noticePush,
+      completionVoice: completionVoice,
       directions: ExternalDirectionsService(),
       location: GeolocatorDeviceLocationService(),
     );
@@ -344,6 +369,7 @@ final class AppDependencies {
   final ChargingAccountsController? accounts;
   final DriverNoticesController? notices;
   final NoticePushRegistration noticePush;
+  final CompletionVoiceController? completionVoice;
 
   Future<void> loadSignedInData() async {
     if (auth.status != AuthStatus.authenticated ||
@@ -366,6 +392,7 @@ final class AppDependencies {
       updates.checkForUpdate(),
     ]);
     await auth.restore();
+    await completionVoice?.initialize();
     await favorites.load();
     if (auth.status == AuthStatus.authenticated &&
         !auth.needsEmailVerification) {
@@ -384,6 +411,7 @@ final class AppDependencies {
     accounts?.dispose();
     notices?.dispose();
     noticePush.dispose();
+    completionVoice?.dispose();
     bootstrap.dispose();
     auth.dispose();
     charging.dispose();
