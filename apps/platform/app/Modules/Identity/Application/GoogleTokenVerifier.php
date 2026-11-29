@@ -18,7 +18,11 @@ final class GoogleTokenVerifier
         $server = config('google_sign_in.server_client_id');
         $android = config('google_sign_in.android_client_id');
         $ios = config('google_sign_in.ios_client_id');
-        $clients = array_values(array_filter([$server, $android, $ios], fn ($client): bool => is_string($client) && $client !== ''));
+        $additionalAndroid = config('google_sign_in.additional_android_client_ids', []);
+        $clients = array_values(array_filter(
+            array_merge([$server, $android, $ios], is_array($additionalAndroid) ? $additionalAndroid : []),
+            fn ($client): bool => is_string($client) && $client !== '',
+        ));
         if (config('google_sign_in.enabled') !== true || config('google_sign_in.tenant_id') !== $tenantId
             || ! is_string($server) || $server === '' || ! is_string($android) || $android === '') {
             throw new GoogleSignInException('google_sign_in_unavailable', 'Google sign-in is currently unavailable.', 404);

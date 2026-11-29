@@ -133,6 +133,50 @@ final class GoogleSignInTest extends TestCase
         ])))->assertUnauthorized();
     }
 
+    public function test_additional_android_client_requires_explicit_trust_and_preserves_existing_clients(): void
+    {
+        $previous = 'previous-play-key.apps.googleusercontent.com';
+        $payload = $this->loginPayload($this->token(['azp' => $previous]));
+        $this->postJson('/api/v1/auth/google', $payload)->assertUnauthorized();
+
+        config()->set('google_sign_in.additional_android_client_ids', [$previous]);
+        foreach ([$previous, 'android.apps.googleusercontent.com', 'server.apps.googleusercontent.com'] as $client) {
+            $this->postJson('/api/v1/auth/google', $this->loginPayload($this->token(['azp' => $client])))
+                ->assertOk()->assertJsonPath('data.status', 'registration_required');
+        }
+        $this->postJson('/api/v1/auth/google', $this->loginPayload($this->token([
+            'azp' => 'unapproved-play-key.apps.googleusercontent.com',
+        ])))->assertUnauthorized();
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_additional_android_client_cannot_change_the_server_audience_or_tenant(): void
+    {
+        $previous = 'previous-play-key.apps.googleusercontent.com';
+        config()->set('google_sign_in.additional_android_client_ids', [$previous]);
+        $this->postJson('/api/v1/auth/google', $this->loginPayload($this->token([
+            'azp' => $previous, 'aud' => $previous,
+        ])))->assertUnauthorized();
+        $this->postJson('/api/v1/auth/google', array_replace(
+            $this->loginPayload($this->token(['azp' => $previous])),
+            ['tenant_id' => (string) Str::ulid()],
+        ))->assertNotFound();
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_removing_an_additional_android_client_revokes_only_that_client(): void
+    {
+        $previous = 'previous-play-key.apps.googleusercontent.com';
+        $payload = $this->loginPayload($this->token(['azp' => $previous]));
+        config()->set('google_sign_in.additional_android_client_ids', [$previous]);
+        $this->postJson('/api/v1/auth/google', $payload)->assertOk();
+
+        config()->set('google_sign_in.additional_android_client_ids', []);
+        $this->postJson('/api/v1/auth/google', $payload)->assertUnauthorized();
+        $this->postJson('/api/v1/auth/google', $this->loginPayload())->assertOk();
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
     public function test_matching_email_requires_existing_password_then_links_and_signs_in(): void
     {
         $user = $this->existingUser();

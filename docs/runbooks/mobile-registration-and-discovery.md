@@ -77,6 +77,18 @@ GOOGLE_SIGN_IN_IOS_CLIENT_ID=16318993523-0i4nnu6qegkvjbkm6flgiaf2aullgvjn.apps.g
 
 The owner supplied Play app-signing SHA-1 `F8:35:9E:23:CA:DC:24:D4:2B:AE:77:BC:5B:CD:C1:1A:59:F1:3F:09`. A locally upload-key-signed APK does not establish that Google login works in a Play-installed build. Test the new signed AAB through a Play testing track. Keep the existing signing key and package; use a new unused version code.
 
+### Play signing-key correction (2026-11-29)
+
+Play Console confirms package `com.vtsa.vtsa_mobile` uses the previous app-signing SHA-1 `3E:D4:0F:2D:17:0A:E6:A9:A3:FD:2F:AE:8C:61:7E:16:9A:10:5B:08` for Android 16 and earlier, in addition to the newer classical certificate above. The owner approved and Google Cloud registered Android client `16318993523-rih94mlhh0hofg5reqnuslk1sloqtsfo.apps.googleusercontent.com` for that exact previous certificate. Keep the original Android client and unchanged Web/server audience. Configure production only:
+
+```dotenv
+GOOGLE_SIGN_IN_ADDITIONAL_ANDROID_CLIENT_IDS=16318993523-rih94mlhh0hofg5reqnuslk1sloqtsfo.apps.googleusercontent.com
+```
+
+Deploy the Identity allowlist support and rebuild Laravel's configuration cache on every production PHP service using the runtime environment, preserving charging/payment settings. Keep the additional list empty in staging unless its own verified signing keys require separate staging OAuth clients. Verify a correctly signed token from each approved client is accepted, wrong audiences/tenants/unapproved clients remain rejected, and a real Play-installed app completes sign-in or the existing registration/linking flow. No new AAB is required for this certificate/backend correction. Google reports changes can take five minutes to a few hours to propagate; do not claim device acceptance from a rendered button or synthetic invalid-token rejection.
+
+OAuth Testing status is not itself proof of the failure: Google's basic identity scopes (`openid`, email and profile) are exempt from the test-user allowlist restriction. Do not publish the OAuth audience or add scopes to work around an unverified certificate problem. References: [Play signing keys](https://support.google.com/googleplay/android-developer/answer/9842756), [OAuth audience exception](https://support.google.com/cloud/answer/15549945).
+
 The browser driver app at `/mobile/` uses Google's rendered GIS button, not the native `authenticate()` API. Google Cloud must authorize the exact HTTPS origin (`https://evcspowersolutions.com`) on the production Web client. Staging requires `https://staging.evcspowersolutions.com` on its own existing Web client. Origins have no path. The backend retains exact server-audience and configured authorized-party checks; do not add arbitrary Google clients to resolve an authentication failure. Admin/operator workforce sign-in is outside this driver sign-in change.
 
 Native iOS uses the supplied iOS client and its reversed callback scheme through the existing Codemagic Firebase preparation and archive verification scripts. Staging iOS remains disabled without its own Apple OAuth client. Public iOS release requires the equivalent privacy-focused login option described in the [Codemagic runbook](codemagic-production-ios.md); Google alone does not satisfy Apple guideline 4.8.
