@@ -24,6 +24,8 @@ Refunds, tariff publishing, remote commands, payout approvals, and report export
 6. Before saving an edit, review the assigned membership/assignment counts beneath the page title. The edit applies to everyone assigned that role, including expired assignments if later renewed. Retain a separate administrator grant if you need continued role-management access.
 7. Save. The audit trail records the previous and resulting permission lists. A role with zero grants is valid and supplies no access.
 
+Unavailable checkboxes represent permissions the signed-in administrator cannot grant. Ask a Super administrator with the required authority to make those changes. A stale form or altered request that selects an unavailable function shows a validation message beside the function list and leaves the role unchanged. `RoleManager` independently enforces the grantor's authority; the form does not expand anyone's access. If permissions are revoked while the page is open, reload before continuing.
+
 ## Assign the role
 
 Open **Operator users → Assign role** in the existing user-management screen. Select the membership, custom role and supported tenant or site scope. The grantor must hold assignment authority and all role permissions at that scope. Existing assignments need no replacement after a role edit.

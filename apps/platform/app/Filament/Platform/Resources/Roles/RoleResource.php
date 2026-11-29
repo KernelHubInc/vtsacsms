@@ -70,7 +70,7 @@ final class RoleResource extends Resource
                 ])->columns(2)->columnSpanFull(),
             Section::make('Modules and functions')
                 ->key('role_modules')
-                ->description('Expand a module and choose individual functions. Remove module clears all its grants. Refunds, remote commands, approvals, publishing and exports require explicit selection. Only grant authority you hold; keep portal access for users who need to sign in.')
+                ->description('Choose individual functions within your own access. Unavailable functions require a Super administrator. Remove module clears its grants. Keep portal access for users who need to sign in.')
                 ->schema(RolePermissionFields::schema())
                 ->columnSpanFull(),
         ])->columns(2);

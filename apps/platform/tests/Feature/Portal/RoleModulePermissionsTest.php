@@ -16,6 +16,7 @@ use App\Modules\Organizations\Domain\OrganizationType;
 use App\Modules\Organizations\Domain\PermissionKey;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Navigation\NavigationManager;
 use Illuminate\Auth\Access\AuthorizationException;
 use Livewire\Livewire;
@@ -135,11 +136,22 @@ final class RoleModulePermissionsTest extends TenantSecurityTestCase
             $role = $this->createRole($tenant, 'limited-admin', [PermissionKey::RoleView, PermissionKey::RoleManage]);
             $this->assignDirectly($tenant, $member, $role);
 
-            Livewire::test(CreateRole::class)->fillForm([
-                'key' => 'forged-refund', 'name' => 'Forged refund',
-                'module_permissions.payments' => [PermissionKey::PaymentRefund->value],
-            ])->call('create')->assertForbidden();
+            Livewire::test(CreateRole::class)
+                ->assertSee('Unavailable functions require a Super administrator')
+                ->assertFormFieldExists('role_modules.module_payments.module_permissions.payments', fn (CheckboxList $field): bool => $field->isOptionDisabled(PermissionKey::PaymentRefund->value, 'Refund'))
+                ->fillForm([
+                    'key' => 'forged-refund', 'name' => 'Forged refund',
+                    'module_permissions.payments' => [PermissionKey::PaymentRefund->value],
+                ])->call('create')->assertSuccessful()->assertHasFormErrors(['module_permissions.payments.0']);
             $this->assertDatabaseMissing('roles', ['tenant_id' => $tenant->getKey(), 'key' => 'forged-refund']);
+
+            $target = $this->createRole($tenant, 'viewer', [PermissionKey::RoleView]);
+            Livewire::test(EditRole::class, ['record' => $target->getKey()])->fillForm([
+                'module_permissions.payments' => [PermissionKey::PaymentRefund->value],
+            ])->call('save')->assertSuccessful()->assertHasFormErrors(['module_permissions.payments.0']);
+
+            $this->assertEqualsCanonicalizing([PermissionKey::RoleView->value], $target->permissions()->pluck('permissions.key')->all());
+            $this->assertDatabaseMissing('audit_events', ['tenant_id' => $tenant->getKey(), 'target_id' => $target->getKey(), 'action' => 'identity.role.updated']);
         });
     }
 
@@ -157,6 +169,49 @@ final class RoleModulePermissionsTest extends TenantSecurityTestCase
                 'module_permissions.inventory' => [PermissionKey::PaymentRefund->value],
             ])->call('create')->assertHasFormErrors(['module_permissions.inventory.0']);
             $this->assertDatabaseMissing('roles', ['tenant_id' => $tenant->getKey(), 'key' => 'wrong-module']);
+        });
+    }
+
+    public function test_super_administrator_can_grant_functions_a_limited_administrator_cannot(): void
+    {
+        $actor = $this->createUser();
+        $tenant = $this->createTenant('module-super-administrator');
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->withinTenant($tenant, $actor, function () use ($tenant, $actor): void {
+            $member = $this->createMembership($tenant, $actor);
+            $this->assignDirectly($tenant, $member, $this->createRole($tenant, 'super-administrator', PermissionKey::cases()));
+            $role = $this->createRole($tenant, 'administrator', [PermissionKey::RoleView]);
+
+            Livewire::test(EditRole::class, ['record' => $role->getKey()])
+                ->assertFormFieldExists('role_modules.module_payments.module_permissions.payments', fn (CheckboxList $field): bool => ! $field->isOptionDisabled(PermissionKey::PaymentRefund->value, 'Refund'))
+                ->fillForm([
+                    'module_permissions.payments' => [PermissionKey::PaymentRefund->value],
+                ])->call('save')->assertSuccessful()->assertHasNoFormErrors();
+
+            $this->assertEqualsCanonicalizing([
+                PermissionKey::RoleView->value, PermissionKey::PaymentRefund->value,
+            ], $role->permissions()->pluck('permissions.key')->all());
+            $this->assertDatabaseHas('audit_events', ['tenant_id' => $tenant->getKey(), 'target_id' => $role->getKey(), 'action' => 'identity.role.updated']);
+        });
+    }
+
+    public function test_direct_role_updates_still_reject_authority_the_actor_does_not_hold(): void
+    {
+        $actor = $this->createUser();
+        $tenant = $this->createTenant('module-direct-grant-denial');
+        $this->withinTenant($tenant, $actor, function () use ($tenant, $actor): void {
+            $member = $this->createMembership($tenant, $actor);
+            $this->assignDirectly($tenant, $member, $this->createRole($tenant, 'limited-administrator', [PermissionKey::RoleManage]));
+            $role = $this->createRole($tenant, 'viewer', [PermissionKey::RoleView]);
+
+            try {
+                app(RoleManager::class)->save($actor, ['key' => $role->key, 'name' => $role->name, 'permissions' => [PermissionKey::PaymentRefund->value]], $role);
+                $this->fail('A direct update must enforce the grantor permission boundary.');
+            } catch (AuthorizationException) {
+                $this->assertSame([PermissionKey::RoleView->value], $role->permissions()->pluck('permissions.key')->all());
+                $this->assertDatabaseMissing('audit_events', ['tenant_id' => $tenant->getKey(), 'target_id' => $role->getKey(), 'action' => 'identity.role.updated']);
+            }
         });
     }
 

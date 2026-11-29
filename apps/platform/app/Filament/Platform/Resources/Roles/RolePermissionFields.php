@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Platform\Resources\Roles;
 
+use App\Models\User;
+use App\Modules\Organizations\Application\AuthorizationService;
 use App\Modules\Organizations\Application\PermissionCatalog;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
@@ -17,6 +19,10 @@ final class RolePermissionFields
     /** @return list<Section> */
     public static function schema(): array
     {
+        $actor = auth()->user();
+        $held = $actor instanceof User
+            ? array_flip(app(AuthorizationService::class)->effectivePermissions($actor))
+            : [];
         $sections = [];
         foreach (app(PermissionCatalog::class)->modules() as $module => $definition) {
             $path = 'module_permissions.'.$module;
@@ -45,6 +51,8 @@ final class RolePermissionFields
                     CheckboxList::make($path)
                         ->label('Allowed functions')
                         ->options($definition['permissions'])
+                        ->disableOptionWhen(fn (string $value): bool => ! isset($held[$value]))
+                        ->validationMessages(['in' => 'This function is outside your access. Ask a Super administrator to update the role.'])
                         ->columns(2)
                         // Refresh the module summary and removal action after each selection.
                         ->live()
