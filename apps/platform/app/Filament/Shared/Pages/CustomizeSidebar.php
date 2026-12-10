@@ -104,7 +104,7 @@ final class CustomizeSidebar extends Page
         foreach ($order as $keys) {
             foreach ($keys as $key) {
                 if (isset($lists[$key])) {
-                    $sections[$key] = (string) $entries[$key]->getLabel();
+                    $sections[$key] = $layout->label($entries[$key]);
                 }
             }
         }

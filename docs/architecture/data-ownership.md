@@ -243,6 +243,10 @@ Organizations exposes `ConsumerEnrollment` to the Identity registration workflow
 Charging owns `charging_budget_settings` and the final fee projections on sessions. Tariffs owns append-only `platform_fee_policies` and rates the policy frozen in the session tariff snapshot. Billing allocates an explicit platform fee before sharing charging revenue; Notifications and Reporting consume the itemized final amounts. See [ADR 0028](decisions/0028-charging-budgets-and-platform-fees.md) and the [operator runbook](../runbooks/charging-budgets-and-fees.md).
 
 
+### Charging receipt summary
+
+Charging sends the settled CDR's idle fee, frozen grace seconds and rated billable idle seconds through `ChargingSummaryQueue` for new charging receipts. Notifications owns their immutable delivery summary and presents the same breakdown in HTML, plain text and PDF; it does not re-query mutable tariffs or re-rate financial records. Existing summaries without idle evidence remain identifiable as legacy records. See the [receipt delivery runbook](../runbooks/charging-receipt-delivery.md).
+
 ### Support intake and correspondence contracts
 
 Level 3 escalation also invokes Notifications' `SupportEscalationEmails` contract inside the Support transaction. Notifications exclusively owns `support_escalation_deliveries`; Organizations supplies eligible Superadmin public IDs through `SupportSuperAdministrators`, Identity supplies the current verified address, and Support supplies only the ticket reference/priority through `SupportEmailQuery::escalation`. No module writes another owner's records. See [ADR 0041](decisions/0041-level-three-support-email-alerts.md) for rolling compatibility, recipient reauthorization, privacy and failure behavior.

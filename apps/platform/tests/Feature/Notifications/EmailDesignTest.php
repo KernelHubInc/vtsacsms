@@ -6,6 +6,7 @@ namespace Tests\Feature\Notifications;
 
 use App\Models\User;
 use App\Modules\Identity\Notifications\VerifyEmailNotification;
+use App\Modules\Notifications\Application\ChargingReceiptPdf;
 use App\Modules\Notifications\Mail\ChargingSummaryMail;
 use App\Modules\Notifications\Mail\PromotionalMail;
 use Illuminate\Http\Request;
@@ -19,6 +20,50 @@ use Tests\TestCase;
 
 final class EmailDesignTest extends TestCase
 {
+    public function test_idle_receipt_breakdown_agrees_in_email_plain_text_and_pdf_view(): void
+    {
+        $summary = [
+            'session_id' => '01M5YGQ66J4A463WRK1C0XVJK6', 'station' => 'Lumina Subic', 'connector' => 'Type 2',
+            'energy_wh' => 2000, 'duration_seconds' => 1200, 'amount_minor' => 12550,
+            'platform_fee_minor' => 500, 'idle_fee_minor' => 2050, 'idle_grace_seconds' => 1800,
+            'billable_idle_seconds' => 1230, 'currency' => 'PHP', 'payment_method' => 'Prepaid wallet',
+        ];
+        $receipt = app(ChargingReceiptPdf::class)->details($summary);
+        self::assertSame('PHP 100.00', $receipt['charging_amount']);
+        self::assertSame('30 min 00 sec', $receipt['grace_period']);
+        self::assertSame('20 min 30 sec', $receipt['billable_idle_time']);
+        self::assertSame('PHP 20.50', $receipt['idle_fee']);
+        self::assertSame('PHP 5.00', $receipt['platform_fee']);
+        self::assertSame('PHP 125.50', $receipt['amount']);
+        $mail = new ChargingSummaryMail($summary);
+        foreach ([$mail->render(), view('mail.text.charging-summary', compact('receipt'))->render(),
+            view('mail.charging-summary-pdf', ['receipt' => $receipt, 'logo' => ''])->render()] as $rendered) {
+            foreach (['Charging cost', 'Free grace period', 'Billable idle time', 'Idle fee', 'Total paid',
+                'PHP 100.00', '30 min 00 sec', '20 min 30 sec', 'PHP 20.50', 'PHP 125.50'] as $value) {
+                self::assertStringContainsString($value, $rendered);
+            }
+        }
+    }
+
+    public function test_zero_idle_and_legacy_receipts_do_not_invent_historical_idle_evidence(): void
+    {
+        $summary = ['session_id' => 'reference', 'station' => 'Site', 'connector' => '1',
+            'energy_wh' => 1000, 'duration_seconds' => 60, 'amount_minor' => 100,
+            'currency' => 'PHP', 'payment_method' => 'Prepaid wallet'];
+        $pdf = app(ChargingReceiptPdf::class);
+        $legacy = $pdf->details($summary);
+        self::assertSame('Charging and other usage', $legacy['charging_label']);
+        self::assertSame('Not recorded', $legacy['grace_period']);
+        self::assertSame('Not recorded', $legacy['billable_idle_time']);
+        self::assertSame('Not recorded', $legacy['idle_fee']);
+        $current = $pdf->details([...$summary, 'idle_fee_minor' => 0, 'idle_grace_seconds' => null, 'billable_idle_seconds' => 0]);
+        self::assertSame('Charging cost', $current['charging_label']);
+        self::assertSame('Not applicable', $current['grace_period']);
+        self::assertSame('0 min 00 sec', $current['billable_idle_time']);
+        self::assertSame('PHP 0.00', $current['idle_fee']);
+        self::assertSame('PHP 1.00', $current['charging_amount']);
+    }
+
     public function test_receipt_renders_real_values_escapes_content_and_keeps_its_attachment(): void
     {
         config(['app.url' => 'https://charging.example.test']);

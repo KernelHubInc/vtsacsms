@@ -16,12 +16,28 @@ use Filament\Facades\Filament;
 use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
 use Filament\Navigation\NavigationManager;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Support\TenantSecurityTestCase;
 
 final class CustomizeSidebarTest extends TenantSecurityTestCase
 {
+    public function test_group_labels_support_htmlable_without_string_casting_and_keep_existing_keys(): void
+    {
+        $label = new class implements Htmlable
+        {
+            public function toHtml(): string
+            {
+                return 'People and access';
+            }
+        };
+        $layout = app(SidebarLayout::class);
+        $group = NavigationGroup::make()->label($label)->items([NavigationItem::make('Users')->url('/users')]);
+        self::assertSame('People and access', $layout->label($group));
+        self::assertArrayHasKey('section-'.hash('sha256', 'People and access'), $layout->lists([$group]));
+    }
+
     public function test_admin_can_save_top_level_and_child_order_and_restore_defaults(): void
     {
         $user = $this->createUser();
@@ -125,10 +141,10 @@ final class CustomizeSidebarTest extends TenantSecurityTestCase
 
             $rendered = $layout->lists(Filament::getNavigation());
             $this->assertSame(['Dashboard', 'Onboard operator'], array_map(
-                fn ($entry): ?string => $entry->getLabel(),
+                fn ($entry): string => $layout->label($entry),
                 array_slice(array_values($rendered[SidebarLayout::ROOT]), 0, 2),
             ));
-            $this->assertNotContains('Onboard operator', array_map(fn ($entry): ?string => $entry->getLabel(), $rendered[$people]));
+            $this->assertNotContains('Onboard operator', array_map(fn ($entry): string => $layout->label($entry), $rendered[$people]));
 
             Livewire::test(CustomizeSidebar::class)->call('moveTo', $network, $people)->assertStatus(422);
             Livewire::test(CustomizeSidebar::class)->call('moveTo', $onboard, 'unknown-section')->assertStatus(422);
@@ -159,7 +175,7 @@ final class CustomizeSidebarTest extends TenantSecurityTestCase
 
             $visible = app(SidebarLayout::class)->lists(Filament::getNavigation());
             $this->assertArrayNotHasKey($reports, $visible[SidebarLayout::ROOT]);
-            $this->assertNotContains('Queued exports', array_map(fn ($entry): ?string => $entry->getLabel(), $visible[SidebarLayout::ROOT]));
+            $this->assertNotContains('Queued exports', array_map(fn ($entry): string => app(SidebarLayout::class)->label($entry), $visible[SidebarLayout::ROOT]));
             $this->assertArrayHasKey($station, $visible[$network]);
             Livewire::test(CustomizeSidebar::class)->call('moveTo', $export, $network)->assertStatus(422);
         });

@@ -1053,6 +1053,7 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             $deadline = now('UTC')->addMinutes(30)->toISOString();
             self::assertSame($deadline, $service->present($session->refresh())['idle_grace_ends_at']);
             self::assertSame('finalizing', $session->state->value);
+            self::assertFalse(ChargingEmailDelivery::query()->where('session_id', $sessionId)->exists());
             if ($release !== 'unproven') {
                 $this->event($tenantId, $connector, 'status_notification', [...$connection, 'connector_id' => 1, 'status' => 'Finishing']);
             }
@@ -1079,6 +1080,12 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             self::assertSame(50 + $idleFee, $final['final_cost_minor']);
             self::assertSame($budget - 50 - $idleFee, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['available_minor']);
             self::assertSame(0, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
+            $summary = ChargingEmailDelivery::query()->where('session_id', $sessionId)->sole()->summary;
+            self::assertSame(50 + $idleFee, $summary['amount_minor']);
+            self::assertSame($idleFee, $summary['idle_fee_minor']);
+            self::assertSame(1800, $summary['idle_grace_seconds']);
+            self::assertSame($idleFee === 100 ? 60 : ($idleFee === 50 ? 30 : 0), $summary['billable_idle_seconds']);
+            self::assertSame(1, ChargingEmailDelivery::query()->where('session_id', $sessionId)->count());
         });
     }
 

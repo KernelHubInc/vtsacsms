@@ -41,8 +41,12 @@
         <h2>Your charging session</h2>
         <table>
             @foreach ([
-                'Charging' => $receipt['charging_amount'],
+                $receipt['charging_label'] => $receipt['charging_amount'],
+                'Free grace period' => $receipt['grace_period'],
+                'Billable idle time' => $receipt['billable_idle_time'],
+                'Idle fee' => $receipt['idle_fee'],
                 'Platform fee (tax included)' => $receipt['platform_fee'],
+                'Total paid' => $receipt['amount'],
                 'Reference' => $receipt['reference'],
                 'Station' => $receipt['station'],
                 'Connector' => $receipt['connector'],
