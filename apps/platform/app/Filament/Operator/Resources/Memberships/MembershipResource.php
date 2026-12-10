@@ -36,11 +36,9 @@ final class MembershipResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = 'People and access';
 
-    protected static ?string $navigationLabel = 'Operator users';
-
     public static function getNavigationLabel(): string
     {
-        return app()->environment('staging') ? 'Users & access' : parent::getNavigationLabel();
+        return app()->environment('staging') ? 'Users & access' : 'Operator users';
     }
 
     public static function getPluralModelLabel(): string

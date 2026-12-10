@@ -7,11 +7,19 @@ namespace App\Filament\Shared\Navigation;
 use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
 
 final class SidebarLayout
 {
     public const ROOT = 'root';
+
+    public function label(NavigationGroup|NavigationItem $entry): string
+    {
+        $label = $entry->getLabel();
+
+        return $label instanceof Htmlable ? $label->toHtml() : ($label ?? '');
+    }
 
     /**
      * @param  array<NavigationGroup>  $navigation
@@ -27,7 +35,7 @@ final class SidebarLayout
                 continue;
             }
 
-            $key = 'section-'.hash('sha256', (string) $group->getLabel());
+            $key = 'section-'.hash('sha256', $this->label($group));
             $lists[self::ROOT][$key] = $group;
             $this->addItems($lists, $key, $group->getItems());
         }
