@@ -18,6 +18,8 @@ final class ChargingReceiptPdf
         $amount = max(0, (int) $summary['amount_minor']);
         $energy = max(0, (int) $summary['energy_wh']);
         $duration = max(0, (int) $summary['duration_seconds']);
+        $idleRecorded = array_key_exists('idle_fee_minor', $summary);
+        $idleFee = (int) ($summary['idle_fee_minor'] ?? 0);
 
         return [
             'reference' => (string) $summary['session_id'],
@@ -28,7 +30,13 @@ final class ChargingReceiptPdf
             'energy' => number_format($energy / 1000, 3).' kWh',
             'duration' => sprintf('%d min %02d sec', intdiv($duration, 60), $duration % 60),
             'amount' => (string) $summary['currency'].' '.number_format(intdiv($amount, 100)).'.'.str_pad((string) ($amount % 100), 2, '0', STR_PAD_LEFT),
-            'charging_amount' => $this->money($amount - (int) ($summary['platform_fee_minor'] ?? 0), (string) $summary['currency']),
+            'charging_label' => $idleRecorded ? 'Charging cost' : 'Charging and other usage',
+            'charging_amount' => $this->money($amount - (int) ($summary['platform_fee_minor'] ?? 0) - $idleFee, (string) $summary['currency']),
+            'grace_period' => isset($summary['idle_grace_seconds'])
+                ? $this->duration((int) $summary['idle_grace_seconds']) : ($idleRecorded ? 'Not applicable' : 'Not recorded'),
+            'billable_idle_time' => isset($summary['billable_idle_seconds'])
+                ? $this->duration((int) $summary['billable_idle_seconds']) : 'Not recorded',
+            'idle_fee' => $idleRecorded ? $this->money($idleFee, (string) $summary['currency']) : 'Not recorded',
             'platform_fee' => $this->money((int) ($summary['platform_fee_minor'] ?? 0), (string) $summary['currency']),
             'payment_method' => (string) $summary['payment_method'],
         ];
@@ -55,6 +63,11 @@ final class ChargingReceiptPdf
     private function money(int $minor, string $currency): string
     {
         return $currency.' '.number_format(intdiv($minor, 100)).'.'.str_pad((string) ($minor % 100), 2, '0', STR_PAD_LEFT);
+    }
+
+    private function duration(int $seconds): string
+    {
+        return sprintf('%d min %02d sec', intdiv($seconds, 60), $seconds % 60);
     }
 
     private function time(int|string|null $value): string

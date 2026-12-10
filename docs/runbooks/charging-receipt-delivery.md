@@ -26,6 +26,16 @@ If the mail server accepted a receipt but the driver cannot find it, check Spam,
 
 ## Rollout
 
+### Charging and idle breakdown (2026-12-10)
+
+New settled-session receipt summaries carry the finalized CDR's idle fee, quoted free grace seconds and rated billable idle seconds. HTML email, plain text and the PDF show charging cost excluding idle/platform fees, free grace period, billable idle time, idle fee, platform fee and total paid. All money remains integer minor units; times display minutes and seconds. Billable idle time reflects the rated interval after grace and any prepaid cap, rather than all wall-clock time plugged in. Unverified idle windows retain the existing zero-fee fallback. A session with no idle policy displays grace as Not applicable and zero idle time/fee.
+
+The summary is recorded only after settlement through the existing Charging-to-Notifications contract. Duplicate reconciliation does not rewrite or resend an existing receipt. Old queued summaries are not backfilled: missing idle evidence displays Not recorded and the old usage amount is labelled Charging and other usage. Publishing a tariff later cannot change a queued receipt. No migration, wallet charge recalculation or native mobile build is required. Deploy matching prepaid-monitor and receipt-renderer code to web, workers and the existing receipt runner; production job runners remain on App01. Application rollback preserves recorded summaries and financial entries.
+
+Before promotion, run idle-window settlement regression cases (including grace boundary, cap, missing occupancy, disconnect, timeout and duplicate events), receipt rendering/legacy tests and the full platform quality suite. Validate email/PDF previews with long station text. Deployment rendering checks must use synthetic summaries without sending mail or modifying customer sessions.
+
+The December 2026 release also updates the locked Laravel 13, Filament 5 and Carbon 3 dependencies to patched versions after the mandatory Composer audit reported validation, authorization and resource-exhaustion advisories. Required transitive updates retain Livewire 4. Rebuild dependency and frontend layers together; do not copy only the receipt PHP/Blade files onto an old dependency image. Run the complete platform and tenant authorization suite and retain a clean dependency audit before deployment. No new schema migration is introduced.
+
 Apply `2026_10_30_000001_add_charging_email_delivery_tracking.php` before deploying the new sender and admin page. It adds four nullable columns without rewriting existing rows. Old code remains compatible; rollback application code while retaining the added columns. Deploy to the web service and dedicated charging email runner, refreshing route/view/Filament caches. Production job runners remain on App01; no production queue is added to App02.
 
 Run `ChargingReceiptTrackingTest`, `EmailDesignTest` and `CustomerChargingTest`, then the platform quality suite. Tracking tests cover transport failures/retry, duplicate runner invocations, log-only fallback, cancelled sends, tenant isolation, denied/revoked admin permission, filtering and CID/PDF integrity. Preview the receipt at desktop and narrow mobile widths; this does not certify every mail client.

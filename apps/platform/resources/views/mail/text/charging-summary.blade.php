@@ -2,7 +2,10 @@ Power Solutions — Charging receipt
 
 Your charging session is complete. Your PDF receipt is attached.
 
-Charging: {{ $receipt['charging_amount'] }}
+{{ $receipt['charging_label'] }}: {{ $receipt['charging_amount'] }}
+Free grace period: {{ $receipt['grace_period'] }}
+Billable idle time: {{ $receipt['billable_idle_time'] }}
+Idle fee: {{ $receipt['idle_fee'] }}
 Platform fee (tax included): {{ $receipt['platform_fee'] }}
 Total paid: {{ $receipt['amount'] }}
 Station: {{ $receipt['station'] }}

@@ -6,6 +6,15 @@ return [
     // Publish only verified, customer-safe changes. Dates use Asia/Manila.
     'releases' => [
         [
+            'id' => '2026-12-receipt-idle-breakdown',
+            'date' => '2026-12-10',
+            'environments' => ['staging', 'production'],
+            'title' => 'Clearer charging receipts',
+            'changes' => [
+                ['type' => 'Improved', 'text' => 'New settled-session receipts separate charging cost, the free grace period, billable idle time, idle fees, platform fees and total paid in the email and attached PDF.'],
+            ],
+        ],
+        [
             'id' => '2026-11-changelog',
             'date' => '2026-11-27',
             'environments' => ['staging', 'production'],

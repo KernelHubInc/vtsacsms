@@ -205,6 +205,8 @@ final readonly class PrepaidChargingMonitor
     {
         $owner->loadMissing('quote');
         $target = $owner->quote->disclosure['target'] ?? [];
+        $idle = $cdr->snapshot['post_charge_idle'] ?? null;
+        $grace = $idle === null ? null : (int) ($cdr->snapshot['tariff_snapshot']['idle_grace_seconds'] ?? 0);
         $this->summaries->record((string) $session->getKey(), (string) $owner->subject_id, [
             'station' => (string) ($target['station_name'] ?? $session->charge_point_identity),
             'connector' => (string) ($target['connector_name'] ?? $session->connector_id),
@@ -215,6 +217,9 @@ final readonly class PrepaidChargingMonitor
             'amount_minor' => (int) $cdr->total_minor,
             'platform_fee_minor' => (int) ($cdr->snapshot['rating']['platform_fee_minor'] ?? 0),
             'platform_fee_tax_minor' => (int) ($cdr->snapshot['rating']['platform_fee_tax_minor'] ?? 0),
+            'idle_fee_minor' => (int) ($idle['fee_minor'] ?? 0),
+            'idle_grace_seconds' => $grace,
+            'billable_idle_seconds' => max(0, (int) ($idle['rated_seconds'] ?? 0) - (int) $grace),
             'currency' => (string) $cdr->currency,
             'payment_method' => (string) ($owner->quote->disclosure['attribution']['payer'] ?? 'Prepaid wallet'),
         ]);
