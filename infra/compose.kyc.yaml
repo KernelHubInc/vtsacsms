@@ -1,7 +1,6 @@
 # Optional overlay for infra/compose.yaml or infra/cluster/compose.app.yaml.
 x-kyc-environment: &kyc-environment
   DEPLOY_ENVIRONMENT: ${DEPLOY_ENVIRONMENT:-local}
-  DEPLOY_ENVIRONMENT: ${DEPLOY_ENVIRONMENT:-local}
   KYC_ENABLED: ${KYC_ENABLED:-false}
   KYC_GUIDED_CAPTURE_ENABLED: ${KYC_GUIDED_CAPTURE_ENABLED:-false}
   KYC_AUTOMATIC_VERIFICATION_ENABLED: ${KYC_AUTOMATIC_VERIFICATION_ENABLED:-false}
