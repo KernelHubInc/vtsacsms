@@ -125,6 +125,28 @@ class LiveChallenge(StrictModel):
     feedback: Literal["follow_prompt", "hold_still", "face_not_clear", "complete"]
 
 
+class GuidedLiveChallenge(StrictModel):
+    token: str
+    action: Literal["center", "left", "right", "complete"]
+    step: int = Field(ge=0, le=5)
+    total_steps: Literal[5] = 5
+    protocol_version: Literal[2] = 2
+    expires_at: datetime
+    complete: bool
+    feedback: Literal[
+        "follow_prompt",
+        "hold_still",
+        "face_not_clear",
+        "complete",
+        "no_face",
+        "multiple_faces",
+        "move_back",
+        "move_closer",
+        "level_phone",
+        "capture_unclear",
+    ]
+
+
 class PrivateImage(StrictModel):
     mime: Literal["image/jpeg"] = "image/jpeg"
     content: str

@@ -65,18 +65,24 @@ final class KycClient
     /** @param array<string, mixed> $data
      * @return array<string, mixed>
      */
-    public function challenge(array $data): array
+    public function challenge(array $data, int $version = 1): array
     {
+        $steps = $version === 2 ? 5 : 9;
+        $feedback = ['follow_prompt', 'hold_still', 'face_not_clear', 'complete'];
+        if ($version === 2) {
+            $feedback = [...$feedback, 'no_face', 'multiple_faces', 'move_back', 'move_closer', 'level_phone', 'capture_unclear'];
+        }
         $validator = Validator::make($data, [
             'token' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/'],
             'action' => ['required', Rule::in(['center', 'left', 'right', 'complete'])],
-            'step' => ['required', 'integer', 'between:0,9'],
-            'total_steps' => ['required', 'integer', Rule::in([9])],
+            'step' => ['required', 'integer', 'between:0,'.$steps],
+            'total_steps' => ['required', 'integer', Rule::in([$steps])],
+            'protocol_version' => [$version === 2 ? 'required' : 'sometimes', 'integer', Rule::in([$version])],
             'expires_at' => ['required', 'date'],
             'complete' => ['required', 'boolean'],
-            'feedback' => ['required', Rule::in(['follow_prompt', 'hold_still', 'face_not_clear', 'complete'])],
+            'feedback' => ['required', Rule::in($feedback)],
         ]);
-        if ($validator->fails() || ($data['complete'] !== ($data['action'] === 'complete')) || ($data['complete'] !== ($data['step'] === 9))) {
+        if ($validator->fails() || ($data['complete'] !== ($data['action'] === 'complete')) || ($data['complete'] !== ($data['step'] === $steps))) {
             throw new KycException('INVALID_SERVICE_RESPONSE', 503);
         }
 

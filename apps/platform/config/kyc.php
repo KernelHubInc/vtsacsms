@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 return [
     'enabled' => (bool) env('KYC_ENABLED', false),
+    'guided_capture_enabled' => (bool) env('KYC_GUIDED_CAPTURE_ENABLED', false),
+    'deployment_environment' => env('DEPLOY_ENVIRONMENT'),
     'automatic_verification_enabled' => (bool) env('KYC_AUTOMATIC_VERIFICATION_ENABLED', false),
     'assurance_profile' => env('KYC_ASSURANCE_PROFILE', 'optical_v1'),
     'required_for_charging' => (bool) env('KYC_REQUIRED_FOR_CHARGING', false),

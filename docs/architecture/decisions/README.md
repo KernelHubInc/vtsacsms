@@ -52,6 +52,8 @@ ADRs preserve durable architectural choices and their tradeoffs. Accepted ADRs a
 
 | [0041](0041-level-three-support-email-alerts.md) | Durable Level 3 Superadmin email alerts | Accepted by product-owner request |
 
+| [0043](0043-guided-staging-kyc-capture.md) | Three-step onboarding and versioned guided live capture | Staging candidate; device acceptance required |
+
 ## ADR Template
 
 

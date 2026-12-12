@@ -49,6 +49,7 @@ def isolated(tmp_path):
     config.database_url = SecretStr(f"sqlite:///{tmp_path / 'test.db'}")
     config.storage_root = str(tmp_path / "private")
     config.mode = "mock"
+    config.guided_capture_enabled = False
     config.mock_outcome = "NEEDS_REVIEW"
     config.max_file_bytes = 6 * 1024 * 1024
     engine.cache_clear()

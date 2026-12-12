@@ -178,6 +178,78 @@
         "title": "Evidence",
         "type": "object"
       },
+      "GuidedLiveChallenge": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "center",
+              "left",
+              "right",
+              "complete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "feedback": {
+            "enum": [
+              "follow_prompt",
+              "hold_still",
+              "face_not_clear",
+              "complete",
+              "no_face",
+              "multiple_faces",
+              "move_back",
+              "move_closer",
+              "level_phone",
+              "capture_unclear"
+            ],
+            "title": "Feedback",
+            "type": "string"
+          },
+          "protocol_version": {
+            "const": 2,
+            "default": 2,
+            "title": "Protocol Version",
+            "type": "integer"
+          },
+          "step": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "total_steps": {
+            "const": 5,
+            "default": 5,
+            "title": "Total Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "token",
+          "action",
+          "step",
+          "expires_at",
+          "complete",
+          "feedback"
+        ],
+        "title": "GuidedLiveChallenge",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1156,6 +1228,116 @@
           }
         ],
         "summary": "Submit"
+      }
+    },
+    "/api/v2/verifications/{id}/live/frame": {
+      "post": {
+        "operationId": "guided_live_frame_api_v2_verifications__id__live_frame_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveFrame"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuidedLiveChallenge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "InternalHMAC": []
+          }
+        ],
+        "summary": "Guided Live Frame"
+      }
+    },
+    "/api/v2/verifications/{id}/live/start": {
+      "post": {
+        "operationId": "guided_live_start_api_v2_verifications__id__live_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Scope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuidedLiveChallenge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "InternalHMAC": []
+          }
+        ],
+        "summary": "Guided Live Start"
       }
     },
     "/healthz": {

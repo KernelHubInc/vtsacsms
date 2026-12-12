@@ -6,6 +6,15 @@ return [
     // Publish only verified, customer-safe changes. Dates use Asia/Manila.
     'releases' => [
         [
+            'id' => '2026-12-guided-kyc-staging',
+            'date' => '2026-12-12',
+            'environments' => ['staging'],
+            'title' => 'Guided identity check for testing',
+            'changes' => [
+                ['type' => 'Improved', 'text' => 'Staging testers can try a three-step identity setup, a shorter guided face check, clearer positioning tips and camera assistance. Manual review remains required.'],
+            ],
+        ],
+        [
             'id' => '2026-12-receipt-idle-breakdown',
             'date' => '2026-12-10',
             'environments' => ['staging', 'production'],

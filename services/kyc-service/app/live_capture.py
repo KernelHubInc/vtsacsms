@@ -7,6 +7,7 @@ import secrets
 import threading
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -14,11 +15,17 @@ import numpy as np
 from app.config import settings
 from app.database import session_factory, utcnow
 from app.images import normalize
-from app.schemas import LiveChallenge, LiveFrame, Scope, Status, Upload
+from app.schemas import GuidedLiveChallenge, LiveChallenge, LiveFrame, Scope, Status, Upload
 from app.security import KycError
-from app.self_hosted import OpenCvFaceMatch, checked_model
+from app.self_hosted import OpenCvFaceMatch, checked_model, detect_faces
 from app.service import scoped
 from app.storage import seal, storage, unseal
+
+
+class FrameAnalysis(NamedTuple):
+    check: str
+    ratio: float | None
+    feedback: str = "face_not_clear"
 
 
 class LiveAnalyzer:
@@ -43,28 +50,31 @@ class LiveAnalyzer:
 
     def analyze(self, content: bytes, baseline: bytes | None) -> tuple[str, float | None]:
         with self.lock:
-            return self._analyze(content, baseline)
+            result = self._analyze(content, baseline)
+            return result.check, result.ratio
 
-    def _analyze(self, content: bytes, baseline: bytes | None) -> tuple[str, float | None]:
+    def analyze_guided(self, content: bytes, baseline: bytes | None) -> FrameAnalysis:
+        with self.lock:
+            return self._analyze(content, baseline, guided=True)
+
+    def _analyze(self, content: bytes, baseline: bytes | None, *, guided=False) -> FrameAnalysis:
         config = settings()
         image = cv2.imdecode(np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_COLOR)
         if image is None:
-            return "unavailable", None
+            return FrameAnalysis("unavailable", None, "capture_unclear")
+        faces = None
         try:
-            self.face.detector.setInputSize((image.shape[1], image.shape[0]))
-            _, faces = self.face.detector.detect(image)
-            if faces is None or len(faces) != 1:
-                return "unavailable", None
+            faces = detect_faces(self.face.detector, image, 320 if guided else None)
+            if faces is None or len(faces) == 0:
+                return FrameAnalysis("unavailable", None, "no_face")
+            if len(faces) != 1:
+                return FrameAnalysis("unavailable", None, "multiple_faces")
             face = faces[0]
             x, y, width, height = [int(value) for value in face[:4]]
-            if (
-                min(width, height) < 100
-                or x < 0
-                or y < 0
-                or x + width > image.shape[1]
-                or y + height > image.shape[0]
-            ):
-                return "unavailable", None
+            if x < 0 or y < 0 or x + width > image.shape[1] or y + height > image.shape[0]:
+                return FrameAnalysis("unavailable", None, "move_back")
+            if min(width, height) < 100:
+                return FrameAnalysis("unavailable", None, "move_closer")
             # Original anti-spoof-mn3 ONNX expects RGB with per-channel mean/scale.
             crop = cv2.resize(image[y : y + height, x : x + width], (128, 128))
             rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB).astype(np.float32)
@@ -85,23 +95,37 @@ class LiveAnalyzer:
                 or np.any(probability > 1)
                 or abs(float(probability.sum()) - 1) > 0.01
             ):
-                return "unavailable", None
+                return FrameAnalysis("unavailable", None, "capture_unclear")
             score = float(probability[0])
             assert config.liveness_reject_threshold is not None
             assert config.liveness_accept_threshold is not None
             if score <= config.liveness_reject_threshold:
-                return "failed", None
+                return FrameAnalysis("failed", None)
             if score < config.liveness_accept_threshold:
-                return "unavailable", None
-            if baseline is not None and self.face.compare(baseline, content) != "passed":
-                return "failed", None
+                return FrameAnalysis("unavailable", None, "capture_unclear")
+            if baseline is not None:
+                continuity = self.face.compare(baseline, content)
+                if continuity != "passed":
+                    return FrameAnalysis(
+                        "unavailable" if guided and continuity == "unavailable" else "failed",
+                        None,
+                        "capture_unclear",
+                    )
             eyes = sorted((face[4:6], face[6:8]), key=lambda eye: eye[0])
             span = float(eyes[1][0] - eyes[0][0])
-            if span < 35 or abs(float(eyes[1][1] - eyes[0][1])) / span > 0.2:
-                return "unavailable", None
+            if span < 35:
+                return FrameAnalysis("unavailable", None, "move_closer")
+            if abs(float(eyes[1][1] - eyes[0][1])) / span > 0.2:
+                return FrameAnalysis("unavailable", None, "level_phone")
             ratio = float(face[8] - (eyes[0][0] + eyes[1][0]) / 2) / span
-            return ("passed", ratio) if math.isfinite(ratio) else ("unavailable", None)
+            return (
+                FrameAnalysis("passed", ratio)
+                if math.isfinite(ratio)
+                else FrameAnalysis("unavailable", None, "capture_unclear")
+            )
         finally:
+            if faces is not None:
+                faces.fill(0)
             image.fill(0)
 
 
@@ -110,8 +134,9 @@ def analyzer() -> LiveAnalyzer:
     return LiveAnalyzer()
 
 
-def reply(state: dict, feedback: str = "follow_prompt") -> LiveChallenge:
-    return LiveChallenge(
+def reply(state: dict, feedback: str = "follow_prompt") -> LiveChallenge | GuidedLiveChallenge:
+    model = GuidedLiveChallenge if state.get("version") == 2 else LiveChallenge
+    return model(
         token=state["token"],
         action="complete" if state["complete"] else state["action"],
         step=state["step"],
@@ -132,12 +157,23 @@ def pending(row) -> None:
         raise KycError("LIVE_CAPTURE_NOT_SUPPORTED", 409)
 
 
-def start(id: str, scope: Scope) -> LiveChallenge:
+def require_protocol(version: int) -> None:
+    config = settings()
+    if version not in (1, 2):
+        raise KycError("LIVE_CAPTURE_NOT_SUPPORTED", 409)
+    if version == 2 and (not config.guided_capture_enabled or config.environment == "production"):
+        raise KycError("GUIDED_CAPTURE_UNAVAILABLE", 503)
+
+
+def start(id: str, scope: Scope, *, version: int = 1) -> LiveChallenge | GuidedLiveChallenge:
+    require_protocol(version)
     with session_factory()() as db:
         pending(scoped(db, id, scope))
     analyzer()  # Missing models/configuration must not issue a usable challenge.
     now = utcnow().timestamp()
     state: dict = {
+        "version": version,
+        "total_steps": 5 if version == 2 else 9,
         "token": secrets.token_hex(32),
         "action": "center",
         "step": 0,
@@ -168,7 +204,8 @@ def start(id: str, scope: Scope) -> LiveChallenge:
     return reply(state)
 
 
-def frame(id: str, data: LiveFrame) -> LiveChallenge:
+def frame(id: str, data: LiveFrame, *, version: int = 1) -> LiveChallenge | GuidedLiveChallenge:
+    require_protocol(version)
     now = utcnow().timestamp()
     with session_factory()() as db:
         row = scoped(db, id, data)
@@ -176,6 +213,8 @@ def frame(id: str, data: LiveFrame) -> LiveChallenge:
         state = unseal(row.live_state)
     if not state or now > state["deadline"] or state.get("failed"):
         raise KycError("LIVE_CHALLENGE_EXPIRED", 409)
+    if state.get("version", 1) != version:
+        raise KycError("LIVE_CHALLENGE_CONFLICT", 409)
     content, metadata = normalize(Upload(**data.model_dump(exclude={"token"}), kind="selfie"))
     digest = hashlib.sha256(content).hexdigest()
     # An exact retry after a lost response returns the same acknowledgement, never advances.
@@ -190,7 +229,12 @@ def frame(id: str, data: LiveFrame) -> LiveChallenge:
     if digest in state["hashes"]:
         raise KycError("LIVE_FRAME_REPLAY", 409)
     baseline = storage().get(state["selfie_key"]) if state["selfie_key"] else None
-    check, ratio = analyzer().analyze(content, baseline)
+    analysis = (
+        analyzer().analyze_guided(content, baseline)
+        if version == 2
+        else FrameAnalysis(*analyzer().analyze(content, baseline))
+    )
+    check, ratio = analysis.check, analysis.ratio
     config = settings()
     assert config.liveness_center_tolerance is not None
     assert config.liveness_turn_threshold is not None
@@ -203,9 +247,12 @@ def frame(id: str, data: LiveFrame) -> LiveChallenge:
             if state["action"] == "left"
             else ratio <= -config.liveness_turn_threshold
         )
-    feedback = (
-        "hold_still" if matches else "face_not_clear" if check == "unavailable" else "follow_prompt"
-    )
+    if matches:
+        feedback = "hold_still"
+    elif check == "unavailable":
+        feedback = analysis.feedback if version == 2 else "face_not_clear"
+    else:
+        feedback = "follow_prompt"
     state["hits"] = state["hits"] + 1 if matches else 0
     state["frames"] += 1
     state["hashes"].append(digest)
@@ -222,7 +269,7 @@ def frame(id: str, data: LiveFrame) -> LiveChallenge:
         state["step"] += 1
         state["hits"] = 0
         state["step_deadline"] = now + 20
-        state["complete"] = state["step"] == 9
+        state["complete"] = state["step"] == state.get("total_steps", 9)
         state["action"] = "center" if state["step"] % 2 == 0 else secrets.choice(("left", "right"))
         feedback = "follow_prompt"
         if state["complete"]:

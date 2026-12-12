@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:vtsa_mobile/core/errors/app_failure.dart';
 import 'package:vtsa_mobile/design_system/components/vtsa_components.dart';
 import 'package:vtsa_mobile/features/kyc/data/capture_cleanup.dart';
@@ -16,10 +17,14 @@ class LiveCaptureScreen extends StatefulWidget {
   const LiveCaptureScreen({
     required this.repository,
     required this.verificationId,
+    this.supportUrl,
+    this.guidedCapture = const bool.fromEnvironment('KYC_GUIDED_CAPTURE'),
     super.key,
   });
   final KycRepository repository;
   final String verificationId;
+  final Uri? supportUrl;
+  final bool guidedCapture;
 
   @override
   State<LiveCaptureScreen> createState() => _LiveCaptureScreenState();
@@ -89,6 +94,14 @@ class _LiveCaptureScreenState extends State<LiveCaptureScreen>
           code: 'KYC_DISABLED',
         );
       }
+      if (widget.guidedCapture &&
+          status['guided_live_capture_available'] != true) {
+        throw const AppFailure(
+          kind: FailureKind.server,
+          message: 'The guided face check is not available yet.',
+          code: 'GUIDED_CAPTURE_UNAVAILABLE',
+        );
+      }
       final devices = await availableCameras();
       if (!active()) return;
       final front = devices
@@ -108,7 +121,10 @@ class _LiveCaptureScreenState extends State<LiveCaptureScreen>
       setState(() => opening = false);
     } on AppFailure catch (failure) {
       if (active()) {
-        serviceDisabled = failure.code == 'KYC_DISABLED';
+        serviceDisabled = const {
+          'KYC_DISABLED',
+          'GUIDED_CAPTURE_UNAVAILABLE',
+        }.contains(failure.code);
         error = liveFailureMessage(failure);
         await stop();
       }
@@ -186,7 +202,10 @@ class _LiveCaptureScreenState extends State<LiveCaptureScreen>
     } on AppFailure catch (failure) {
       if (active()) {
         setState(() {
-          serviceDisabled = failure.code == 'KYC_DISABLED';
+          serviceDisabled = const {
+            'KYC_DISABLED',
+            'GUIDED_CAPTURE_UNAVAILABLE',
+          }.contains(failure.code);
           error = liveFailureMessage(failure);
         });
       }
@@ -199,6 +218,37 @@ class _LiveCaptureScreenState extends State<LiveCaptureScreen>
       }
     } finally {
       if (active()) await stop();
+    }
+  }
+
+  Future<void> getHelp() async {
+    await stop();
+    if (!mounted) return;
+    final contact = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Need help with your face check?'),
+        content: const Text(
+          'The camera is stopped. Try facing a light source, holding the phone at eye level and keeping your whole face visible. If this keeps happening, contact support with your phone model and the error reference. Do not send ID or face photos through a support ticket.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Try again'),
+          ),
+          if (widget.supportUrl?.scheme == 'https')
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Contact support'),
+            ),
+        ],
+      ),
+    );
+    if (contact == true) {
+      final uri = widget.supportUrl;
+      if (uri != null) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
     }
   }
 
@@ -248,36 +298,45 @@ class _LiveCaptureScreenState extends State<LiveCaptureScreen>
               ),
             if (running)
               TextButton(onPressed: stop, child: const Text('Stop camera')),
+            TextButton(onPressed: getHelp, child: const Text('Need help?')),
           ],
         ),
       ),
     ),
     appBar: AppBar(title: const Text('Live identity check')),
     body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            child: challenge != null
-                ? LivePrompt(challenge: challenge!, checking: checking)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        running
-                            ? 'Preparing your live check…'
-                            : 'Position your face',
-                        style: Theme.of(context).textTheme.titleLarge,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth > constraints.maxHeight * 1.3;
+          final prompt = ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: constraints.maxHeight * (wide ? 1 : .45),
+            ),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: challenge != null
+                    ? LivePrompt(challenge: challenge!, checking: checking)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            running
+                                ? 'Preparing your live check…'
+                                : 'Position your face',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Hold your phone at eye level, with your whole face in the oval. No audio is recorded.',
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Hold your phone at eye level, with your whole face in the oval. No audio is recorded.',
-                      ),
-                    ],
-                  ),
-          ),
-          CaptureViewport(
+              ),
+            ),
+          );
+          final viewport = CaptureViewport(
+            fillAvailable: true,
             camera: camera,
             opening: opening,
             guide: camera?.value.isInitialized == true
@@ -288,30 +347,22 @@ class _LiveCaptureScreenState extends State<LiveCaptureScreen>
                     ),
                   )
                 : const CaptureGuide(face: true),
-          ),
-          const SizedBox(height: 20),
-          if (challenge == null && running) ...[
-            const LinearProgressIndicator(),
-            const SizedBox(height: 12),
-            const Text('Preparing your live check…'),
-          ] else if (!running) ...[
-            const ExpansionTile(
-              title: Text('Tips for a clear face check'),
-              childrenPadding: EdgeInsets.symmetric(horizontal: 20),
+          );
+          if (wide) {
+            return Row(
               children: [
-                CaptureTips(
-                  tips: [
-                    'Face a light source and remove sunglasses or face coverings.',
-                    'Position your face in the oval. Start when you are ready.',
-                    'Turn your head slowly in the requested direction, then hold still. Keep the phone in place.',
-                    'Photos are taken automatically. Follow one prompt at a time.',
-                  ],
-                ),
+                Expanded(child: prompt),
+                Expanded(child: viewport),
               ],
-            ),
-            const SizedBox(height: 16),
-          ],
-        ],
+            );
+          }
+          return Column(
+            children: [
+              prompt,
+              Expanded(child: viewport),
+            ],
+          );
+        },
       ),
     ),
   );
@@ -326,7 +377,7 @@ class LivePrompt extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
     child: Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.primaryContainer,
         borderRadius: BorderRadius.circular(16),
@@ -339,6 +390,7 @@ class LivePrompt extends StatelessWidget {
               HeadMovementCue(
                 action: challenge.action,
                 hold: challenge.feedback == 'hold_still' || challenge.complete,
+                compact: true,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -351,19 +403,12 @@ class LivePrompt extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Movement ${(challenge.step + 1).clamp(1, 9)} of 9 · Automatic capture',
+            'Position ${(challenge.step + 1).clamp(1, challenge.totalSteps)} of ${challenge.totalSteps} · Automatic capture',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 8),
-          LiveScanIndicator(
-            state: LiveScanState.from(challenge, checking: checking),
-          ),
-          if (challenge.feedback == 'face_not_clear' && !checking) ...[
-            const SizedBox(height: 8),
-            const Text(
-              'We cannot see your face clearly. Move into the oval and use even lighting.',
-            ),
-          ],
+          if (checking) const LinearProgressIndicator(),
+          Text(checking ? 'Checking your position…' : challenge.guidance),
         ],
       ),
     ),
@@ -374,6 +419,8 @@ String liveFailureMessage(AppFailure failure) {
   final message = switch (failure.code) {
     'KYC_DISABLED' =>
       'Identity verification is temporarily unavailable. Return to the verification page and check again later. Reopening your camera will not resolve this.',
+    'GUIDED_CAPTURE_UNAVAILABLE' =>
+      'The guided face check is not available in this environment yet. Return to verification and contact support.',
     'LIVE_CHALLENGE_EXPIRED' =>
       'The movement took too long. Restart and follow each prompt as it appears.',
     'LIVE_CHALLENGE_CONFLICT' || 'LIVE_FRAME_REPLAY' =>

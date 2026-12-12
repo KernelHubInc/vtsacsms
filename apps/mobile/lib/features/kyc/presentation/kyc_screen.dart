@@ -18,7 +18,7 @@ import 'package:vtsa_mobile/features/kyc/presentation/countries.dart';
 import 'package:vtsa_mobile/features/kyc/presentation/live_capture_screen.dart';
 import 'package:vtsa_mobile/features/kyc/presentation/photo_capture_screen.dart';
 
-enum _Step { overview, consent, personal, document, capture, review }
+enum _Step { overview, details, capture, review }
 
 class KycScreen extends StatefulWidget {
   const KycScreen({
@@ -26,12 +26,14 @@ class KycScreen extends StatefulWidget {
     this.name = '',
     this.profile,
     this.picker,
+    this.supportUrl,
     super.key,
   });
   final KycRepository? repository;
   final String name;
   final UserProfile? profile;
   final ImagePicker? picker;
+  final Uri? supportUrl;
 
   @override
   State<KycScreen> createState() => _KycScreenState();
@@ -155,7 +157,7 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
   }
 
   Map<String, dynamic> get selectedDocument => Map<String, dynamic>.from(
-    controller?.documents[step == _Step.document
+    controller?.documents[step == _Step.details
                 ? document
                 : controller?.verification?.documentType ?? document]
             as Map? ??
@@ -268,10 +270,8 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
               children: [
                 if (step != _Step.overview) ...[
                   Text(
-                    'Step ${step.index} of 5 · ${switch (step) {
-                      _Step.consent => 'Your consent',
-                      _Step.personal => 'Your details',
-                      _Step.document => 'Choose an ID',
+                    'Step ${step.index} of 3 · ${switch (step) {
+                      _Step.details => 'Your details & ID',
                       _Step.capture => 'Photos & face check',
                       _Step.review => 'Review & submit',
                       _ => '',
@@ -279,7 +279,7 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
-                  LinearProgressIndicator(value: step.index / 5),
+                  LinearProgressIndicator(value: step.index / 3),
                   const SizedBox(height: VtsaSpacing.lg),
                 ],
                 VtsaAlertRegion(
@@ -291,9 +291,15 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
                 else
                   switch (step) {
                     _Step.overview => overview(kyc),
-                    _Step.consent => consentPage(kyc),
-                    _Step.personal => personalPage(),
-                    _Step.document => documentPage(kyc),
+                    _Step.details => Column(
+                      children: [
+                        consentPage(kyc),
+                        const SizedBox(height: 20),
+                        personalPage(),
+                        const SizedBox(height: 20),
+                        documentPage(kyc),
+                      ],
+                    ),
                     _Step.capture => capturePage(kyc),
                     _Step.review => reviewPage(kyc),
                   },
@@ -381,7 +387,7 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
                 kyc.beginAttempt();
                 consented = false;
                 document = null;
-                step = _Step.consent;
+                step = _Step.details;
               }),
             ),
           if (kyc.enabled && status == KycStatus.pendingUpload)
@@ -450,12 +456,6 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
           ),
           onChanged: (value) => setState(() => consented = value ?? false),
         ),
-        VtsaButton(
-          label: 'Continue',
-          onPressed: consented
-              ? () => setState(() => step = _Step.personal)
-              : null,
-        ),
       ],
     ),
   );
@@ -515,33 +515,6 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
               .toList(),
           onChanged: (value) => setState(() => nationality.text = value ?? ''),
         ),
-        const SizedBox(height: 24),
-        VtsaButton(
-          label: 'Choose identity document',
-          onPressed: () {
-            name.text = [
-              firstName.text.trim(),
-              middleName.text.trim(),
-              lastName.text.trim(),
-            ].where((part) => part.isNotEmpty).join(' ');
-            if (firstName.text.trim().isEmpty ||
-                lastName.text.trim().isEmpty ||
-                name.text.length > 180 ||
-                DateTime.tryParse(birth.text) == null ||
-                !isAdult(DateTime.parse(birth.text), DateTime.now().toUtc()) ||
-                country.text != 'PH') {
-              setState(
-                () => captureError =
-                    'Enter your legal first and last names, select your birth date (18 or older), and issuing country.',
-              );
-              return;
-            }
-            setState(() {
-              captureError = null;
-              step = _Step.document;
-            });
-          },
-        ),
       ],
     ),
   );
@@ -591,9 +564,29 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
         VtsaButton(
           label: 'Continue to photos',
           loading: kyc.busy,
-          onPressed: document == null
+          onPressed: document == null || !consented
               ? null
               : () async {
+                  name.text = [
+                    firstName.text.trim(),
+                    middleName.text.trim(),
+                    lastName.text.trim(),
+                  ].where((part) => part.isNotEmpty).join(' ');
+                  if (firstName.text.trim().isEmpty ||
+                      lastName.text.trim().isEmpty ||
+                      name.text.length > 180 ||
+                      DateTime.tryParse(birth.text) == null ||
+                      !isAdult(
+                        DateTime.parse(birth.text),
+                        DateTime.now().toUtc(),
+                      ) ||
+                      country.text != 'PH') {
+                    setState(
+                      () => captureError =
+                          'Enter your legal first and last names, select your birth date (18 or older), and issuing country.',
+                    );
+                    return;
+                  }
                   if ((selectedDocument['document_number'] == true &&
                           number.text.trim().isEmpty) ||
                       (selectedDocument['expiration_date'] == true &&
@@ -617,6 +610,9 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
                     if (selectedDocument['expiration_date'] == true)
                       'expiration_date': expiration.text.trim(),
                   });
+                  if (!success && mounted) {
+                    setState(() => captureError = kyc.error);
+                  }
                   if (success && mounted) {
                     for (final field in [
                       name,
@@ -752,6 +748,7 @@ class _KycScreenState extends State<KycScreen> with WidgetsBindingObserver {
                                   builder: (_) => LiveCaptureScreen(
                                     repository: kyc.repository,
                                     verificationId: kyc.verification!.id!,
+                                    supportUrl: widget.supportUrl,
                                   ),
                                 ),
                               );

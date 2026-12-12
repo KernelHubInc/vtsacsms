@@ -33,6 +33,31 @@ def face_decision(score: float, accept: float, reject: float) -> Check:
     return "failed" if score <= reject else "unavailable"
 
 
+def detect_faces(detector, image, limit: int | None = None):
+    height, width = image.shape[:2]
+    scale = min(1.0, limit / max(height, width)) if limit else 1.0
+    sample = (
+        cv2.resize(
+            image, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA
+        )
+        if scale < 1
+        else image
+    )
+    try:
+        detector.setInputSize((sample.shape[1], sample.shape[0]))
+        _, faces = detector.detect(sample)
+        if faces is None:
+            return None
+        faces = faces.copy()
+        # Landmarks return to the original pixels used for alignment and PAD.
+        faces[:, [0, 2, 4, 6, 8, 10, 12]] *= width / sample.shape[1]
+        faces[:, [1, 3, 5, 7, 9, 11, 13]] *= height / sample.shape[0]
+        return faces
+    finally:
+        if sample is not image:
+            sample.fill(0)
+
+
 class OpenCvFaceMatch:
     def __init__(self):
         config = settings()
@@ -57,8 +82,9 @@ class OpenCvFaceMatch:
         scale = min(1.0, 1600 / max(height, width))
         if scale < 1:
             image = cv2.resize(image, (round(width * scale), round(height * scale)))
-        self.detector.setInputSize((image.shape[1], image.shape[0]))
-        _, faces = self.detector.detect(image)
+        faces = detect_faces(self.detector, image)
+        if (faces is None or len(faces) == 0) and max(image.shape[:2]) > 320:
+            faces = detect_faces(self.detector, image, 320)
         # Multiple portraits (including ghost images) need human selection, not a guessed face.
         if faces is None or len(faces) != 1 or min(faces[0][2:4]) < 80:
             image.fill(0)
@@ -68,6 +94,7 @@ class OpenCvFaceMatch:
             return self.recognizer.feature(aligned).copy()
         finally:
             aligned.fill(0)
+            faces.fill(0)
             image.fill(0)
 
     def compare(self, document: bytes, selfie: bytes) -> Check:

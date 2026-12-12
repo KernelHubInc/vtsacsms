@@ -324,7 +324,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(repository.liveStarts, 1);
     expect(find.text('Look straight at the camera'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, 1600));
+    expect(
+      tester.getRect(find.byType(CaptureViewport)).bottom,
+      lessThanOrEqualTo(844),
+    );
     await tester.pump(const Duration(milliseconds: 100));
     await preview(tester, 'live-check');
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -358,7 +361,7 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(find.text('Take photo'));
         await tester.pump(const Duration(milliseconds: 400));
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
       });
       await tester.pumpAndSettle();
       expect(find.text('Check your photo'), findsOneWidget);
@@ -485,10 +488,7 @@ void main() {
         find.text('Slowly turn your head to your $action'),
         findsOneWidget,
       );
-      expect(
-        find.textContaining('We cannot see your face clearly'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Keep still, clean the lens'), findsOneWidget);
       expect(
         tester.widget<HeadMovementCue>(find.byType(HeadMovementCue)).action,
         action,

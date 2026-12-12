@@ -119,7 +119,7 @@ void main() {
       });
       await tester.pump(const Duration(milliseconds: 100));
       expect(repository.frames, 1);
-      expect(find.text('Scanning your face'), findsOneWidget);
+      expect(find.text('Checking your position…'), findsOneWidget);
       final guide = tester.widget<CaptureGuide>(find.byType(CaptureGuide));
       expect(guide.color, LiveScanState.scanning.color);
       final before = guide.scanPosition;
@@ -133,14 +133,20 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       });
       await tester.pump();
-      expect(find.text('Position confirmed — hold still'), findsOneWidget);
+      expect(
+        find.text('Position confirmed. Hold still for another moment.'),
+        findsOneWidget,
+      );
       expect(
         tester.widget<CaptureGuide>(find.byType(CaptureGuide)).color,
         LiveScanState.aligned.color,
       );
       await tester.tap(find.text('Stop camera'));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.text('Position confirmed — hold still'), findsNothing);
+      expect(
+        find.text('Position confirmed. Hold still for another moment.'),
+        findsNothing,
+      );
       expect(find.byType(LiveFaceGuide), findsNothing);
       expect(camera.closed, 1);
       await tester.pumpWidget(const SizedBox());

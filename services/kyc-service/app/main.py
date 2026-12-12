@@ -14,6 +14,7 @@ from app.providers import providers
 from app.schemas import (
     CreateVerification,
     Details,
+    GuidedLiveChallenge,
     LiveChallenge,
     LiveFrame,
     PrivateImage,
@@ -104,6 +105,26 @@ def create_app() -> FastAPI:
             return JSONResponse({"status": "unavailable"}, status_code=503)
 
     auth = [Depends(authenticate)]
+
+    @app.post(
+        "/api/v2/verifications/{id}/live/start",
+        response_model=GuidedLiveChallenge,
+        dependencies=auth,
+    )
+    def guided_live_start(id: Ulid, scope: Scope):
+        from app.live_capture import start
+
+        return start(id, scope, version=2)
+
+    @app.post(
+        "/api/v2/verifications/{id}/live/frame",
+        response_model=GuidedLiveChallenge,
+        dependencies=auth,
+    )
+    def guided_live_frame(id: Ulid, data: LiveFrame):
+        from app.live_capture import frame
+
+        return frame(id, data, version=2)
 
     @app.post(
         "/api/v1/verifications/{id}/live/start", response_model=LiveChallenge, dependencies=auth
