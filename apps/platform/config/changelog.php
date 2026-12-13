@@ -6,6 +6,15 @@ return [
     // Publish only verified, customer-safe changes. Dates use Asia/Manila.
     'releases' => [
         [
+            'id' => '2026-12-guided-kyc-production-testing',
+            'date' => '2026-12-14',
+            'environments' => ['staging', 'production'],
+            'title' => 'Guided identity setup for manual review',
+            'changes' => [
+                ['type' => 'Improved', 'text' => 'Updated mobile builds support a three-step identity setup, five-position face check and clearer camera guidance. Production testing requires an explicit configuration and human review.'],
+            ],
+        ],
+        [
             'id' => '2026-12-guided-kyc-staging',
             'date' => '2026-12-12',
             'environments' => ['staging'],

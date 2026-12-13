@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     environment: Literal["local", "testing", "staging", "production"] = "local"
     mode: Literal["mock", "local", "self_hosted", "provider"] = "local"
     guided_capture_enabled: bool = False
+    guided_capture_production_testing_enabled: bool = False
     database_url: SecretStr
     redis_url: SecretStr
     request_secret: SecretStr
@@ -50,8 +51,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def secure_configuration(self) -> "Settings":
-        if self.guided_capture_enabled and self.environment == "production":
-            raise ValueError("Guided capture requires staging acceptance before production")
+        if (
+            self.guided_capture_enabled
+            and self.environment == "production"
+            and not self.guided_capture_production_testing_enabled
+        ):
+            raise ValueError("Production guided capture requires explicit testing opt-in")
         for secret in (self.request_secret, self.callback_secret):
             if len(secret.get_secret_value()) < 32:
                 raise ValueError("Directional service secrets must contain at least 32 characters")

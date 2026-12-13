@@ -2,6 +2,8 @@
 
 Status: Staging implementation; production activation requires device and attack evaluation.
 
+Follow-up: [ADR 0044](0044-guided-kyc-production-testing.md) supersedes the staging-only rollout restriction following the owner's explicit request to test in production. Device and attack acceptance remains pending; no accuracy or certification claim is added.
+
 The owner requested a simpler KYC flow and a staging APK before production. Consent, document requirements, optical assurance, face matching, PAD thresholds, tenant isolation and authorized human review remain required. The mobile flow groups consent/details/ID, photos/live capture, and submission into three user-facing steps.
 
 Existing capture endpoints retain the nine-pose protocol in ADR 0019. Opt-in version-two capture endpoints use five poses (center, random turn, center, random turn, center), with two distinct accepted frames per pose. Opaque server tokens, replay detection, timing, scope, expiry and reference erasure remain enforced. Protocol version is stored in encrypted challenge state; endpoints cannot consume another version's tokens. Version two is gated to staging/local/testing and manual-review attempts in Laravel, and requires an explicit processor flag. It cannot make an automatic-approval attempt eligible for a shorter challenge. No existing attempt's review or assurance policy is rewritten.

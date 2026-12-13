@@ -54,6 +54,8 @@ ADRs preserve durable architectural choices and their tradeoffs. Accepted ADRs a
 
 | [0043](0043-guided-staging-kyc-capture.md) | Three-step onboarding and versioned guided live capture | Staging candidate; device acceptance required |
 
+| [0044](0044-guided-kyc-production-testing.md) | Explicit production testing of guided KYC with mandatory manual review | Owner-authorized production testing; physical acceptance pending |
+
 ## ADR Template
 
 

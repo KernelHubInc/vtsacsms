@@ -161,7 +161,10 @@ def require_protocol(version: int) -> None:
     config = settings()
     if version not in (1, 2):
         raise KycError("LIVE_CAPTURE_NOT_SUPPORTED", 409)
-    if version == 2 and (not config.guided_capture_enabled or config.environment == "production"):
+    production_disabled = (
+        config.environment == "production" and not config.guided_capture_production_testing_enabled
+    )
+    if version == 2 and (not config.guided_capture_enabled or production_disabled):
         raise KycError("GUIDED_CAPTURE_UNAVAILABLE", 503)
 
 

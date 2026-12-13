@@ -11,9 +11,23 @@ from tests.test_live_capture import capture
 pytest_plugins = ["tests.test_live_capture"]
 
 
-def test_production_processor_rejects_the_experimental_flag_at_startup():
-    with pytest.raises(ValueError, match="Guided capture requires staging acceptance"):
+def test_production_processor_requires_the_separate_testing_flag_at_startup():
+    with pytest.raises(ValueError, match="Production guided capture requires explicit testing"):
         Settings(environment="production", guided_capture_enabled=True)
+
+
+def test_production_configuration_accepts_explicit_testing_opt_in():
+    config = Settings(
+        environment="production",
+        mode="local",
+        storage="s3",
+        s3_bucket="synthetic-test-bucket",
+        callback_url="https://platform.test/api/v1/webhooks/kyc",
+        guided_capture_enabled=True,
+        guided_capture_production_testing_enabled=True,
+    )
+    assert config.guided_capture_enabled
+    assert config.guided_capture_production_testing_enabled
 
 
 @pytest.fixture
@@ -61,7 +75,7 @@ def test_guided_and_legacy_tokens_cannot_be_consumed_by_the_other_endpoint(guide
         live_capture.frame(id, capture(scope, prompt.token, 1), version=2)
 
 
-def test_guided_capture_is_disabled_by_default_and_cannot_run_in_production(
+def test_guided_capture_is_disabled_by_default_and_requires_production_opt_in(
     live, isolated, monkeypatch
 ):
     _, scope, _, _ = live
@@ -69,6 +83,17 @@ def test_guided_capture_is_disabled_by_default_and_cannot_run_in_production(
         live_capture.start("01J00000000000000000000003", scope, version=2)
     isolated.guided_capture_enabled = True
     monkeypatch.setattr(isolated, "environment", "production")
+    with pytest.raises(KycError, match="GUIDED_CAPTURE_UNAVAILABLE"):
+        live_capture.start("01J00000000000000000000003", scope, version=2)
+
+
+def test_production_live_capture_requires_both_flags(guided, isolated, monkeypatch):
+    _, scope, _, _ = guided
+    monkeypatch.setattr(isolated, "environment", "production")
+    monkeypatch.setattr(isolated, "guided_capture_production_testing_enabled", True, raising=False)
+    prompt = live_capture.start("01J00000000000000000000003", scope, version=2)
+    assert prompt.total_steps == 5 and prompt.protocol_version == 2
+    isolated.guided_capture_enabled = False
     with pytest.raises(KycError, match="GUIDED_CAPTURE_UNAVAILABLE"):
         live_capture.start("01J00000000000000000000003", scope, version=2)
 

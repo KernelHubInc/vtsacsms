@@ -107,9 +107,12 @@ final readonly class KycService
         $staging = app()->environment('demo')
             && config('kyc.deployment_environment') === 'staging'
             && rtrim((string) config('app.url'), '/') === 'https://staging.evcspowersolutions.com';
+        $production = app()->environment('production')
+            && config('kyc.guided_capture_production_testing_enabled')
+            && ! config('kyc.automatic_verification_enabled');
 
         return (bool) config('kyc.guided_capture_enabled')
-            && (app()->environment(['local', 'testing', 'staging']) || $staging);
+            && (app()->environment(['local', 'testing', 'staging']) || $staging || $production);
     }
 
     /** @return array<string, mixed> */

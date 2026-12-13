@@ -164,7 +164,7 @@ final class KycTest extends TenantSecurityTestCase
         }
     }
 
-    public function test_guided_capture_requires_staging_manual_review_and_keeps_legacy_protocol(): void
+    public function test_guided_capture_requires_opt_in_manual_review_and_keeps_legacy_protocol(): void
     {
         config()->set('kyc.assurance_profile', 'optical_v1');
         config()->set('kyc.guided_capture_enabled', false);
@@ -195,6 +195,35 @@ final class KycTest extends TenantSecurityTestCase
         $this->withinTenant($this->tenant, $other, fn () => $this->createMembership($this->tenant, $other));
         $this->login($other, $this->tenant);
         $this->postJson($path.'/v2/start')->assertNotFound();
+    }
+
+    public function test_production_guided_capture_requires_explicit_testing_and_manual_review(): void
+    {
+        config()->set([
+            'kyc.assurance_profile' => 'optical_v1',
+            'kyc.guided_capture_enabled' => true,
+            'kyc.guided_capture_production_testing_enabled' => false,
+            'kyc.automatic_verification_enabled' => false,
+            'kyc.url' => 'https://kyc.test',
+        ]);
+        $id = $this->postJson('/api/v1/kyc/start', $this->payload())->assertCreated()->json('data.id');
+        $path = '/api/v1/kyc/verification/'.$id.'/live';
+        $previous = app()->environment();
+        app()->instance('env', 'production');
+        try {
+            $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+            config()->set('kyc.guided_capture_production_testing_enabled', true);
+            $this->getJson('/api/v1/kyc/status')->assertOk()->assertJsonPath('data.guided_live_capture_available', true);
+            $this->postJson($path.'/v2/start')->assertOk()->assertJsonPath('data.total_steps', 5);
+            $this->postJson($path.'/start')->assertOk()->assertJsonPath('data.total_steps', 9);
+            config()->set('kyc.automatic_verification_enabled', true);
+            $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+            config()->set('kyc.automatic_verification_enabled', false);
+            $this->withinTenant($this->tenant, $this->driver, fn () => KycVerification::query()->whereKey($id)->update(['review_mode' => 'automatic']));
+            $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+        } finally {
+            app()->instance('env', $previous);
+        }
     }
 
     public function test_callback_replay_duplicates_out_of_order_and_manual_decision(): void
