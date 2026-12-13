@@ -161,10 +161,11 @@ void main() {
       await tester.ensureVisible(target);
       await tester.pumpAndSettle();
       if (label == 'Capture') {
-        await tester.runAsync(() async {
-          await tester.tap(target);
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
+        final button = tester.widget<TextButton>(
+          find.ancestor(of: target, matching: find.byType(TextButton)).first,
+        );
+        // File reads and cleanup must finish outside the fake animation clock.
+        await tester.runAsync(button.onPressed! as Future<void> Function());
       } else {
         await tester.tap(target);
       }

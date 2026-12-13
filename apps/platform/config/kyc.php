@@ -13,6 +13,7 @@ return [
     'required_for_payment' => (bool) env('KYC_REQUIRED_FOR_PAYMENT', false),
     'required_for_wallet' => (bool) env('KYC_REQUIRED_FOR_WALLET', false),
     'url' => env('KYC_SERVICE_URL', 'http://127.0.0.1:8090'),
+    'private_address' => env('KYC_PRIVATE_ADDRESS', ''),
     'request_secret' => env('KYC_REQUEST_SECRET', ''),
     'callback_secret' => env('KYC_CALLBACK_SECRET', ''),
     'connect_timeout' => 3,

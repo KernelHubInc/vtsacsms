@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\IpUtils;
 
 final class KycClient
 {
@@ -24,12 +25,13 @@ final class KycClient
         if (strlen($secret) < 32 || (! app()->environment(['local', 'testing']) && ! str_starts_with($base, 'https://'))) {
             throw new KycException('KYC_NOT_CONFIGURED', 503);
         }
+        $options = $this->connectionOptions($base);
         $body = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $timestamp = (string) now('UTC')->timestamp;
             $nonce = bin2hex(random_bytes(16));
             try {
-                $response = Http::connectTimeout((int) config('kyc.connect_timeout'))
+                $response = Http::withOptions($options)->connectTimeout((int) config('kyc.connect_timeout'))
                     ->timeout((int) config('kyc.timeout'))->withoutRedirecting()
                     ->withHeaders([
                         'X-KYC-Timestamp' => $timestamp, 'X-KYC-Nonce' => $nonce,
@@ -60,6 +62,27 @@ final class KycClient
             return $data;
         }
         throw new KycException('KYC_SERVICE_UNAVAILABLE', 503);
+    }
+
+    /** @return array<string, mixed> */
+    private function connectionOptions(string $base): array
+    {
+        $address = trim((string) config('kyc.private_address'));
+        if ($address === '') {
+            return [];
+        }
+
+        $host = parse_url($base, PHP_URL_HOST);
+        $port = parse_url($base, PHP_URL_PORT) ?? 443;
+        if (parse_url($base, PHP_URL_SCHEME) !== 'https' || ! is_string($host) || $host === ''
+            || filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
+            || ! IpUtils::checkIp($address, ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'])
+            || ! extension_loaded('curl')) {
+            throw new KycException('KYC_NOT_CONFIGURED', 503);
+        }
+
+        // Preserve TLS hostname validation without changing DNS for other HTTP clients.
+        return ['curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$address}"]]];
     }
 
     /** @param array<string, mixed> $data
