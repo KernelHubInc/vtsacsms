@@ -1,18 +1,23 @@
 # Module and function access for custom roles
 
-## Give staff access on staging
+## Give staff access
 
 In **Admin** or **Operator**, open **People and access → Users & access**. Choose **Manage access** on a user, then choose the tenant, operator, or site where the role should apply. The role picker shows the presets and custom roles you can grant there. Review the resulting permissions at that scope and select **Add access**. For new staff, **Invite user** uses the same scope and role picker. To remove an existing grant, select **Remove role access**, pick the named role and location, and enter a reason.
+
+Both environments use this flow. **Assign role** remains available above the list for selecting an existing membership. Repeating the same active grant does not create a duplicate. The operator portal never offers tenant-wide coverage or platform-panel roles. Scope and role selections are revalidated when submitted; a stale or altered selection shows a field validation message and creates no invitation or access.
 
 | Predefined role | Scope | Day-to-day access |
 | --- | --- | --- |
 | Platform Administrator | Tenant | Onboard operators and manage workforce access. |
 | Operator Administrator | One operator | Manage its staff and sites, and view scoped revenue. |
+| Operator Access Administrator | One operator | Manage staff and station setup without finance, billing review, tariff publishing or charger-command authority. |
 | Station Manager | One operator or site | Manage station details and hours, monitor charging sessions, and dispatch maintenance. |
 | Station Viewer | One operator or site | Monitor charging stations and sessions. Payment totals require a separate finance grant at the site. |
 | Finance Viewer | Tenant, operator, or site | View revenue and permitted payment, billing, and settlement records. |
 
-Refunds, tariff publishing, remote commands, payout approvals, and report exports require separate grants. A user can have several roles, and their active grants combine. Use **Identity and audit → Roles → Create → Start from a predefined role** to copy an authorized preset into a custom role. The staging release synchronizes the five presets through `security:sync-permissions`. It does not assign any roles to existing users.
+Refunds, tariff publishing, remote commands, payout approvals, and report exports require separate grants. A user can have several roles, and their active grants combine. Use **Identity and audit → Roles → Create → Start from a predefined role** to copy an authorized preset into a custom role. `security:sync-permissions` synchronizes the six presets on staging and production. It does not assign roles or expand existing user grants. Existing legacy and custom roles retain their permissions.
+
+The legacy **Operator administrator** role includes billing and charging-session review. A Production administrator without those permissions cannot delegate it. Choose **Operator Access Administrator** for staff and station administration, or ask a separately authorized Super administrator to grant a more privileged role. Do not add finance or review authority merely to dismiss a form error. **Onboard operator** remains immediately below Dashboard for authorized Production administrators; its organization, invitation and assignment permission checks remain in force.
 
 ## Configure a role
 
@@ -28,7 +33,7 @@ Unavailable checkboxes represent permissions the signed-in administrator cannot 
 
 ## Assign the role
 
-Open **Operator users → Assign role** in the existing user-management screen. Select the membership, custom role and supported tenant or site scope. The grantor must hold assignment authority and all role permissions at that scope. Existing assignments need no replacement after a role edit.
+Open **Users & access → Assign role**. Select the membership, operator or site coverage, and an available role. Tenant-wide coverage is offered only in Admin to authorized platform administrators. The grantor must hold assignment authority and all role permissions at that scope. Existing assignments need no replacement after a role edit.
 
 Users can have multiple roles. Grants combine: removing Inventory from one role does not hide Inventory while another active assignment still grants it. Review every assigned role when removing access. Panel entry and the business modules are independent grants.
 
@@ -40,7 +45,7 @@ The landing dashboard remains available to panel users and shows its existing no
 
 ## Deployment and recovery
 
-This change uses the existing `roles`, `role_permissions` and `role_assignments` tables. No migration or reseeding is required, and existing role grants are preserved when the editor opens them. Deploy through the normal application release procedure; do not edit production role tables directly.
+This change uses the existing `roles`, `role_permissions` and `role_assignments` tables. No migration is required. After deploying the application, run `security:sync-permissions` to materialize the predefined roles before testing the new Operator Access Administrator choice. Verify existing legacy/custom role permission lists and existing assignments are unchanged. Deploy through the normal application release procedure; do not edit production role tables directly. No mobile release is required.
 
 To undo a role change, an authorized administrator restores the intended functions from the audit evidence and saves another audited change. Restoring application code does not undo permission changes already saved. Keep normal database backups and a separately authorized administrator account available.
 

@@ -6,6 +6,16 @@ return [
     // Publish only verified, customer-safe changes. Dates use Asia/Manila.
     'releases' => [
         [
+            'id' => '2026-12-user-access-scopes',
+            'date' => '2026-12-14',
+            'environments' => ['staging', 'production'],
+            'title' => 'Clearer staff invitations and access',
+            'changes' => [
+                ['type' => 'Fixed', 'text' => 'Admin and Operator invitations and role assignments use explicit operator or site coverage and offer roles the sender can grant.'],
+                ['type' => 'Improved', 'text' => 'Operator Access Administrator provides staff and station administration without bundled finance or charging-review authority. Operator onboarding remains available to authorized platform administrators.'],
+            ],
+        ],
+        [
             'id' => '2026-12-receipt-timezone',
             'date' => '2026-12-14',
             'environments' => ['staging', 'production'],

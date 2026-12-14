@@ -37,9 +37,11 @@ final readonly class WorkforceAccessForm
             ...($member === null ? [] : [Text::make(fn (): string => $this->currentGrants($actor, $member))]),
             Select::make('coverage')->label('Where should this access apply?')
                 ->options(fn (): array => $this->coverageOptions($actor, $authority, $member))
+                ->helperText('Choose the operator or site this person will manage. Entire tenant is available only to authorized platform administrators.')
                 ->required()->searchable()->live()
                 ->afterStateUpdated(fn (Set $set) => $set('role_id', null)),
             Select::make('role_id')->label('Choose a role')
+                ->helperText('Only roles within your permissions are listed. Ask a Super administrator if a required role is unavailable.')
                 ->options(fn (Get $get): array => $this->roleOptions($actor, $this->scope($get('coverage')), $authority))
                 ->disabled(fn (Get $get): bool => $this->scope($get('coverage')) === null)
                 ->required()->searchable()->live(),
@@ -62,7 +64,7 @@ final readonly class WorkforceAccessForm
         $roleId = $data['role_id'] ?? null;
         $roles = $this->roleOptions($actor, $scope, $authority);
         if (! is_string($roleId) || ! collect($roles)->contains(fn (array $items): bool => isset($items[$roleId]))) {
-            throw ValidationException::withMessages(['role_id' => 'Choose a role you can grant at this scope.']);
+            throw ValidationException::withMessages(['role_id' => 'Choose a role you can grant at this scope. Ask a Super administrator if the required role is unavailable.']);
         }
 
         return [$scope, Role::query()->findOrFail($roleId)];

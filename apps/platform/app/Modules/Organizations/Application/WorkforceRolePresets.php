@@ -30,7 +30,7 @@ final readonly class WorkforceRolePresets
     public function assertScope(Role $role, ResourceScope $scope): void
     {
         $preset = $role->is_system ? WorkforceRolePreset::tryFrom((string) $role->key) : null;
-        if ($preset !== null && (! app()->environment('staging') || ! $preset->supportsScope($scope->type))) {
+        if ($preset !== null && ! $preset->supportsScope($scope->type)) {
             throw new AuthorizationException('This preset is unavailable at the selected access scope.');
         }
         if ($preset !== null && $scope->type === ScopeType::Organization
@@ -41,7 +41,7 @@ final readonly class WorkforceRolePresets
 
     public function sync(): void
     {
-        if (! app()->environment('staging')) {
+        if (! app()->environment(['staging', 'production'])) {
             return;
         }
 
