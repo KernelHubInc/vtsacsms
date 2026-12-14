@@ -169,9 +169,9 @@ final class ChargingReceiptTrackingTest extends TenantSecurityTestCase
                 ->assertActionMounted(TestAction::make('view')->table($queued))
                 ->assertMountedActionModalSee(['Next retry (GMT+8)', 'Jan 1, 2027 04:05:00']);
 
-            self::assertTrue($sent->fresh()->created_at->equalTo(CarbonImmutable::parse('2026-12-31T20:03:04Z')));
-            self::assertTrue($sent->fresh()->sent_at->equalTo(CarbonImmutable::parse('2026-12-31T20:03:24Z')));
-            self::assertTrue($queued->fresh()->available_at->equalTo(CarbonImmutable::parse('2026-12-31T20:05:00Z')));
+            self::assertSame('2026-12-31 20:03:04', $sent->fresh()->getRawOriginal('created_at'));
+            self::assertSame('2026-12-31 20:03:24', $sent->fresh()->getRawOriginal('sent_at'));
+            self::assertSame('2026-12-31 20:05:00', $queued->fresh()->getRawOriginal('available_at'));
             self::assertSame('UTC', config('app.timezone'));
         });
     }
