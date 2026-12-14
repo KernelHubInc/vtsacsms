@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 return [
     'enabled' => (bool) env('KYC_ENABLED', false),
+    'guided_capture_enabled' => (bool) env('KYC_GUIDED_CAPTURE_ENABLED', false),
+    'guided_capture_production_testing_enabled' => (bool) env('KYC_GUIDED_CAPTURE_PRODUCTION_TESTING_ENABLED', false),
+    'deployment_environment' => env('DEPLOY_ENVIRONMENT'),
     'automatic_verification_enabled' => (bool) env('KYC_AUTOMATIC_VERIFICATION_ENABLED', false),
     'assurance_profile' => env('KYC_ASSURANCE_PROFILE', 'optical_v1'),
     'required_for_charging' => (bool) env('KYC_REQUIRED_FOR_CHARGING', false),
     'required_for_payment' => (bool) env('KYC_REQUIRED_FOR_PAYMENT', false),
     'required_for_wallet' => (bool) env('KYC_REQUIRED_FOR_WALLET', false),
     'url' => env('KYC_SERVICE_URL', 'http://127.0.0.1:8090'),
+    'private_address' => env('KYC_PRIVATE_ADDRESS', ''),
     'request_secret' => env('KYC_REQUEST_SECRET', ''),
     'callback_secret' => env('KYC_CALLBACK_SECRET', ''),
     'connect_timeout' => 3,

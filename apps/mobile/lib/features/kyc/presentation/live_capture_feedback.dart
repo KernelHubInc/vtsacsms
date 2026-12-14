@@ -21,7 +21,13 @@ enum LiveScanState {
     if (challenge.complete) return complete;
     return switch (challenge.feedback) {
       'hold_still' => aligned,
-      'face_not_clear' => unclear,
+      'face_not_clear' ||
+      'no_face' ||
+      'multiple_faces' ||
+      'move_back' ||
+      'move_closer' ||
+      'level_phone' ||
+      'capture_unclear' => unclear,
       _ => move,
     };
   }
@@ -35,9 +41,9 @@ enum LiveScanState {
 
   String get label => switch (this) {
     ready => 'Position your face in the oval',
-    scanning => 'Scanning your face',
+    scanning => 'Checking your position…',
     aligned => 'Position confirmed — hold still',
-    unclear => 'Face not clear — adjust lighting',
+    unclear => 'Adjust your position and try again',
     move => 'Follow the movement shown above',
     complete => 'Live check complete',
   };
@@ -143,9 +149,15 @@ class LiveScanIndicator extends StatelessWidget {
 }
 
 class HeadMovementCue extends StatefulWidget {
-  const HeadMovementCue({required this.action, this.hold = false, super.key});
+  const HeadMovementCue({
+    required this.action,
+    this.hold = false,
+    this.compact = false,
+    super.key,
+  });
   final String action;
   final bool hold;
+  final bool compact;
 
   @override
   State<HeadMovementCue> createState() => _HeadMovementCueState();
@@ -190,8 +202,8 @@ class _HeadMovementCueState extends State<HeadMovementCue>
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: SizedBox(
-      width: 100,
-      height: 64,
+      width: widget.compact ? 80 : 100,
+      height: widget.compact ? 48 : 64,
       child: AnimatedBuilder(
         animation: motion,
         builder: (context, _) {

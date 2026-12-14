@@ -88,6 +88,8 @@ Route::prefix('v1/kyc')->name('api.v1.kyc.')->middleware([
     Route::post('/verification/{verification}/selfie', [$controller, 'upload'])->whereUlid('verification')->name('selfie');
     Route::post('/verification/{verification}/live/start', [$controller, 'liveStart'])->whereUlid('verification')->middleware('throttle:kyc.live.start')->name('live.start');
     Route::post('/verification/{verification}/live/frame', [$controller, 'liveFrame'])->whereUlid('verification')->withoutMiddleware('throttle:30,1')->middleware('throttle:kyc.live.frame')->name('live.frame');
+    Route::post('/verification/{verification}/live/v2/start', [$controller, 'guidedLiveStart'])->whereUlid('verification')->middleware('throttle:kyc.live.start')->name('live.v2.start');
+    Route::post('/verification/{verification}/live/v2/frame', [$controller, 'guidedLiveFrame'])->whereUlid('verification')->withoutMiddleware('throttle:30,1')->middleware('throttle:kyc.live.frame')->name('live.v2.frame');
     Route::post('/verification/{verification}/submit', [$controller, 'submit'])->whereUlid('verification')->name('submit');
     Route::post('/verification/{verification}/cancel', [$controller, 'cancel'])->whereUlid('verification')->name('cancel');
 });

@@ -10,6 +10,7 @@ class CaptureViewport extends StatelessWidget {
     this.camera,
     this.opening = false,
     this.face = true,
+    this.fillAvailable = false,
     super.key,
   });
 
@@ -17,6 +18,7 @@ class CaptureViewport extends StatelessWidget {
   final CameraController? camera;
   final bool opening;
   final bool face;
+  final bool fillAvailable;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -24,7 +26,9 @@ class CaptureViewport extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 720),
       child: SizedBox(
         width: double.infinity,
-        height: (MediaQuery.sizeOf(context).height * .62).clamp(320, 640),
+        height: fillAvailable
+            ? double.infinity
+            : (MediaQuery.sizeOf(context).height * .62).clamp(320, 640),
         child: ColoredBox(
           color: const Color(0xff102b4a),
           child: camera?.value.isInitialized == true

@@ -31,7 +31,7 @@ use Tests\Support\TenantSecurityTestCase;
 
 final class WorkforceRolePresetsTest extends TenantSecurityTestCase
 {
-    public function test_sync_adds_five_presets_to_staging_without_changing_grants(): void
+    public function test_sync_adds_six_presets_to_staging_without_changing_grants(): void
     {
         $tenant = $this->createTenant('preset-catalog');
         $actor = $this->createUser();
@@ -41,7 +41,7 @@ final class WorkforceRolePresetsTest extends TenantSecurityTestCase
         $this->app->instance('env', 'staging');
         self::assertSame(0, Artisan::call('security:sync-permissions'));
         self::assertSame(0, Artisan::call('security:sync-permissions'));
-        $this->assertDatabaseCount('roles', 5);
+        $this->assertDatabaseCount('roles', 6);
         $this->assertDatabaseCount('role_assignments', 0);
         $this->withinTenant($tenant, $actor, static function (): void {
             foreach (Role::query()->with('permissions')->get() as $role) {

@@ -14,7 +14,9 @@ use App\Modules\Organizations\Application\MembershipLifecycleService;
 use App\Modules\Organizations\Application\RoleAssignmentService;
 use App\Modules\Organizations\Domain\MembershipStatus;
 use App\Modules\Organizations\Domain\Models\Membership;
+use App\Modules\Organizations\Domain\Models\Role;
 use App\Modules\Organizations\Domain\PermissionKey;
+use App\Modules\Organizations\Domain\ResourceScope;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
@@ -38,12 +40,12 @@ final class MembershipResource extends Resource
 
     public static function getNavigationLabel(): string
     {
-        return app()->environment('staging') ? 'Users & access' : 'Operator users';
+        return 'Users & access';
     }
 
     public static function getPluralModelLabel(): string
     {
-        return app()->environment('staging') ? 'Users & access' : parent::getPluralModelLabel();
+        return 'Users & access';
     }
 
     /** @return Builder<Membership> */
@@ -64,25 +66,14 @@ final class MembershipResource extends Resource
         ])->recordActions([
             UserPasswordResetAction::make(),
             Action::make('manageAccess')->label('Manage access')
-                ->visible(fn (): bool => app()->environment('staging')
-                    && app(AuthorizationService::class)->holdsAnywhere(self::actor(), PermissionKey::RoleAssign))
+                ->visible(fn (): bool => app(AuthorizationService::class)->holdsAnywhere(self::actor(), PermissionKey::RoleAssign))
                 ->modalHeading(fn (Membership $record): string => 'Manage access for '.$record->user->name)
                 ->modalSubmitActionLabel('Add access')
                 ->schema(fn (Membership $record): array => app(WorkforceAccessForm::class)->fields(self::actor(), PermissionKey::RoleAssign, $record))
                 ->action(function (Membership $record, array $data): void {
-                    abort_unless(app()->environment('staging'), 403);
                     $actor = self::actor();
                     [$scope, $role] = app(WorkforceAccessForm::class)->selection($actor, $data, PermissionKey::RoleAssign, $record);
-                    $added = DB::transaction(function () use ($actor, $record, $role, $scope): bool {
-                        $member = self::getEloquentQuery()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
-                        if ($member->assignments()->where('role_id', $role->getKey())->where('scope_type', $scope->type->value)
-                            ->where('scope_id', $scope->id)->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now('UTC')))->exists()) {
-                            return false;
-                        }
-                        app(RoleAssignmentService::class)->assign($actor, $member, $role, $scope, reason: 'portal.manage_access');
-
-                        return true;
-                    });
+                    $added = self::addAccess($actor, $record, $role, $scope);
                     Notification::make()->title($added ? 'Access added' : 'This access is already active')->success()->send();
                 }),
             RecordViewAction::make([
@@ -96,9 +87,7 @@ final class MembershipResource extends Resource
             ]),
             Action::make('revokeRole')
                 ->label('Remove role access')->color('danger')->requiresConfirmation()
-                ->visible(fn (): bool => app()->environment('staging')
-                    ? app(AuthorizationService::class)->holdsAnywhere(self::actor(), PermissionKey::RoleAssign)
-                    : app(AuthorizationService::class)->allows(self::actor(), PermissionKey::RoleAssign))
+                ->visible(fn (): bool => app(AuthorizationService::class)->holdsAnywhere(self::actor(), PermissionKey::RoleAssign))
                 ->schema(fn (Membership $record): array => [
                     Select::make('assignment_id')->label('Assigned role')->required()->options(fn (): array => app(WorkforceAccessForm::class)->removableRoles(self::actor(), $record)),
                     Textarea::make('reason')->required()->maxLength(500),
@@ -145,6 +134,20 @@ final class MembershipResource extends Resource
     public static function canCreate(): bool
     {
         return false;
+    }
+
+    public static function addAccess(User $actor, Membership $record, Role $role, ResourceScope $scope): bool
+    {
+        return DB::transaction(function () use ($actor, $record, $role, $scope): bool {
+            $member = self::getEloquentQuery()->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+            if ($member->assignments()->where('role_id', $role->getKey())->where('scope_type', $scope->type->value)
+                ->where('scope_id', $scope->id)->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now('UTC')))->exists()) {
+                return false;
+            }
+            app(RoleAssignmentService::class)->assign($actor, $member, $role, $scope, reason: 'portal.manage_access');
+
+            return true;
+        });
     }
 
     private static function actor(): User

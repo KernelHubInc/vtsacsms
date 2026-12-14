@@ -161,10 +161,11 @@ void main() {
       await tester.ensureVisible(target);
       await tester.pumpAndSettle();
       if (label == 'Capture') {
-        await tester.runAsync(() async {
-          await tester.tap(target);
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        });
+        final button = tester.widget<TextButton>(
+          find.ancestor(of: target, matching: find.byType(TextButton)).first,
+        );
+        // File reads and cleanup must finish outside the fake animation clock.
+        await tester.runAsync(button.onPressed! as Future<void> Function());
       } else {
         await tester.tap(target);
       }
@@ -173,7 +174,6 @@ void main() {
 
     await tap('Get started');
     await tap('I have read and agree to this verification consent.');
-    await tap('Continue');
     await tester.enterText(
       find.widgetWithText(TextField, 'First name (required)'),
       'SYNTHETIC',
@@ -183,18 +183,20 @@ void main() {
       'PERSON',
     );
     tester
-        .widget<DriverDateField>(find.byType(DriverDateField))
+        .widget<DriverDateField>(find.byType(DriverDateField).first)
         .onChanged(DateTime(1990, 1, 1));
     final nationality = find.byType(DropdownButtonFormField<String>).last;
     tester.widget<DropdownButtonFormField<String>>(nationality).onChanged!(
       'PH',
     );
     await tester.pumpAndSettle();
-    await tap('Choose identity document');
     await tap('Passport');
-    await tester.enterText(find.byType(TextField).at(0), 'TEST-123456');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Document number (required)'),
+      'TEST-123456',
+    );
     tester
-        .widget<DriverDateField>(find.byType(DriverDateField))
+        .widget<DriverDateField>(find.byType(DriverDateField).last)
         .onChanged(DateTime(2035, 1, 1));
     await tester.pumpAndSettle();
     await tap('Continue to photos');
@@ -312,7 +314,7 @@ void main() {
     await tester.tap(find.text('Get started'));
     await tester.pumpAndSettle();
     final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Continue'),
+      find.widgetWithText(FilledButton, 'Continue to photos'),
     );
     expect(button.onPressed, isNull);
     expect(find.text('Synthetic verification consent'), findsOneWidget);

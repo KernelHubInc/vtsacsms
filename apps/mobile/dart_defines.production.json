@@ -1,5 +1,6 @@
 {
   "APP_ENVIRONMENT": "production",
+  "KYC_GUIDED_CAPTURE": "true",
   "API_BASE_URL": "https://evcspowersolutions.com",
   "DEFAULT_TENANT_ID": "01M5TYA79VGM9C3AGJB4PMNZ2Q",
   "GOOGLE_SIGN_IN_ENABLED": "true",

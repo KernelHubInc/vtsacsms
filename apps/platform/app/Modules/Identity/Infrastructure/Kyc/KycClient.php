@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\IpUtils;
 
 final class KycClient
 {
@@ -24,12 +25,13 @@ final class KycClient
         if (strlen($secret) < 32 || (! app()->environment(['local', 'testing']) && ! str_starts_with($base, 'https://'))) {
             throw new KycException('KYC_NOT_CONFIGURED', 503);
         }
+        $options = $this->connectionOptions($base);
         $body = json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $timestamp = (string) now('UTC')->timestamp;
             $nonce = bin2hex(random_bytes(16));
             try {
-                $response = Http::connectTimeout((int) config('kyc.connect_timeout'))
+                $response = Http::withOptions($options)->connectTimeout((int) config('kyc.connect_timeout'))
                     ->timeout((int) config('kyc.timeout'))->withoutRedirecting()
                     ->withHeaders([
                         'X-KYC-Timestamp' => $timestamp, 'X-KYC-Nonce' => $nonce,
@@ -62,21 +64,48 @@ final class KycClient
         throw new KycException('KYC_SERVICE_UNAVAILABLE', 503);
     }
 
+    /** @return array<string, mixed> */
+    private function connectionOptions(string $base): array
+    {
+        $address = trim((string) config('kyc.private_address'));
+        if ($address === '') {
+            return [];
+        }
+
+        $host = parse_url($base, PHP_URL_HOST);
+        $port = parse_url($base, PHP_URL_PORT) ?? 443;
+        if (parse_url($base, PHP_URL_SCHEME) !== 'https' || ! is_string($host) || $host === ''
+            || filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false
+            || ! IpUtils::checkIp($address, ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'])
+            || ! extension_loaded('curl')) {
+            throw new KycException('KYC_NOT_CONFIGURED', 503);
+        }
+
+        // Preserve TLS hostname validation without changing DNS for other HTTP clients.
+        return ['curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$address}"]]];
+    }
+
     /** @param array<string, mixed> $data
      * @return array<string, mixed>
      */
-    public function challenge(array $data): array
+    public function challenge(array $data, int $version = 1): array
     {
+        $steps = $version === 2 ? 5 : 9;
+        $feedback = ['follow_prompt', 'hold_still', 'face_not_clear', 'complete'];
+        if ($version === 2) {
+            $feedback = [...$feedback, 'no_face', 'multiple_faces', 'move_back', 'move_closer', 'level_phone', 'capture_unclear'];
+        }
         $validator = Validator::make($data, [
             'token' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/'],
             'action' => ['required', Rule::in(['center', 'left', 'right', 'complete'])],
-            'step' => ['required', 'integer', 'between:0,9'],
-            'total_steps' => ['required', 'integer', Rule::in([9])],
+            'step' => ['required', 'integer', 'between:0,'.$steps],
+            'total_steps' => ['required', 'integer', Rule::in([$steps])],
+            'protocol_version' => [$version === 2 ? 'required' : 'sometimes', 'integer', Rule::in([$version])],
             'expires_at' => ['required', 'date'],
             'complete' => ['required', 'boolean'],
-            'feedback' => ['required', Rule::in(['follow_prompt', 'hold_still', 'face_not_clear', 'complete'])],
+            'feedback' => ['required', Rule::in($feedback)],
         ]);
-        if ($validator->fails() || ($data['complete'] !== ($data['action'] === 'complete')) || ($data['complete'] !== ($data['step'] === 9))) {
+        if ($validator->fails() || ($data['complete'] !== ($data['action'] === 'complete')) || ($data['complete'] !== ($data['step'] === $steps))) {
             throw new KycException('INVALID_SERVICE_RESPONSE', 503);
         }
 

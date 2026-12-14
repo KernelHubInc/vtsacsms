@@ -101,9 +101,26 @@ final readonly class KycService
         return $this->apply($row, $response);
     }
 
-    /** @return array<string, mixed> */
-    public function live(KycVerification $row, ?UploadedFile $file = null, ?string $token = null): array
+    public function guidedCaptureAvailable(): bool
     {
+        // The existing VPS3 staging stack uses APP_ENV=demo; require its deployment and hostname too.
+        $staging = app()->environment('demo')
+            && config('kyc.deployment_environment') === 'staging'
+            && rtrim((string) config('app.url'), '/') === 'https://staging.evcspowersolutions.com';
+        $production = app()->environment('production')
+            && config('kyc.guided_capture_production_testing_enabled')
+            && ! config('kyc.automatic_verification_enabled');
+
+        return (bool) config('kyc.guided_capture_enabled')
+            && (app()->environment(['local', 'testing', 'staging']) || $staging || $production);
+    }
+
+    /** @return array<string, mixed> */
+    public function live(KycVerification $row, ?UploadedFile $file = null, ?string $token = null, int $version = 1): array
+    {
+        if ($version === 2 && (! $this->guidedCaptureAvailable() || $row->review_mode !== 'manual')) {
+            throw new KycException('GUIDED_CAPTURE_UNAVAILABLE', 503);
+        }
         if ($row->status !== KycStatus::PendingUpload || $row->assurance_profile !== 'optical_v1') {
             throw new KycException('INVALID_STATE_TRANSITION', 409);
         }
@@ -111,7 +128,7 @@ final readonly class KycService
         if ($file !== null) {
             $payload = [...$payload, 'token' => $token, 'mime' => $file->getMimeType(), 'content' => base64_encode($file->getContent())];
         }
-        $data = $this->client->challenge($this->client->request('POST', '/api/v1/verifications/'.$row->id.'/live/'.($file === null ? 'start' : 'frame'), $payload));
+        $data = $this->client->challenge($this->client->request('POST', '/api/v'.$version.'/verifications/'.$row->id.'/live/'.($file === null ? 'start' : 'frame'), $payload), $version);
         if ($file === null || $data['complete']) {
             $this->reconcile($row);
         }

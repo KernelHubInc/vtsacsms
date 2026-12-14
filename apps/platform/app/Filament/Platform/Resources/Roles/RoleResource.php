@@ -47,14 +47,14 @@ final class RoleResource extends Resource
                 ->schema([
                     Select::make('preset_source')
                         ->label('Start from a predefined role')
-                        ->visible(fn (string $operation): bool => app()->environment('staging') && $operation === 'create')
+                        ->visible(fn (string $operation): bool => $operation === 'create')
                         ->options(fn (): array => collect(WorkforceRolePreset::cases())->mapWithKeys(fn (WorkforceRolePreset $preset): array => [$preset->value => $preset->label()])->all())
                         ->helperText('Starts an editable custom role with the permissions you are allowed to grant.')
                         ->dehydrated(false)->live()->columnSpanFull()
                         ->afterStateUpdated(function (?string $state, Set $set): void {
                             $preset = $state === null ? null : WorkforceRolePreset::tryFrom($state);
                             $user = auth()->user();
-                            if ($preset === null || ! $user instanceof User || ! app()->environment('staging')) {
+                            if ($preset === null || ! $user instanceof User) {
                                 return;
                             }
                             $held = app(AuthorizationService::class)->effectivePermissions($user);

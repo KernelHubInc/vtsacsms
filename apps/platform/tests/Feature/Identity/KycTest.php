@@ -77,9 +77,12 @@ final class KycTest extends TenantSecurityTestCase
                 return Http::response(['mime' => 'image/jpeg', 'content' => base64_encode('synthetic image bytes')]);
             }
             if (str_contains($path, '/live/')) {
+                $guided = str_starts_with($path, '/api/v2/');
+
                 return Http::response([
                     'token' => str_repeat('c', 64), 'action' => 'center', 'step' => 0,
-                    'total_steps' => 9, 'complete' => $this->invalidChallenge,
+                    'total_steps' => $guided ? 5 : 9, 'complete' => $this->invalidChallenge,
+                    ...($guided ? ['protocol_version' => 2] : []),
                     'feedback' => 'follow_prompt', 'expires_at' => now()->addMinutes(2)->toIso8601String(),
                 ]);
             }
@@ -139,6 +142,88 @@ final class KycTest extends TenantSecurityTestCase
         $id = $this->postJson('/api/v1/kyc/start', $this->payload())->assertCreated()->json('data.id');
         $this->invalidChallenge = true;
         $this->postJson('/api/v1/kyc/verification/'.$id.'/live/start')->assertServiceUnavailable();
+    }
+
+    public function test_legacy_staging_environment_requires_both_staging_deployment_and_hostname(): void
+    {
+        $previous = app()->environment();
+        config()->set('kyc.guided_capture_enabled', true);
+        app()->instance('env', 'demo');
+        try {
+            $service = app(KycService::class);
+            config()->set(['kyc.deployment_environment' => 'production', 'app.url' => 'https://staging.evcspowersolutions.com']);
+            $this->assertFalse($service->guidedCaptureAvailable());
+            config()->set(['kyc.deployment_environment' => 'staging', 'app.url' => 'https://evcspowersolutions.com']);
+            $this->assertFalse($service->guidedCaptureAvailable());
+            config()->set('app.url', 'https://staging.evcspowersolutions.com');
+            $this->assertTrue($service->guidedCaptureAvailable());
+            app()->instance('env', 'production');
+            $this->assertFalse($service->guidedCaptureAvailable());
+        } finally {
+            app()->instance('env', $previous);
+        }
+    }
+
+    public function test_guided_capture_requires_opt_in_manual_review_and_keeps_legacy_protocol(): void
+    {
+        config()->set('kyc.assurance_profile', 'optical_v1');
+        config()->set('kyc.guided_capture_enabled', false);
+        $id = $this->postJson('/api/v1/kyc/start', $this->payload())->assertCreated()->json('data.id');
+        $path = '/api/v1/kyc/verification/'.$id.'/live';
+        $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+        config()->set('kyc.guided_capture_enabled', true);
+        $this->getJson('/api/v1/kyc/status')->assertOk()->assertJsonPath('data.guided_live_capture_available', true);
+        $this->postJson($path.'/v2/start')->assertOk()->assertJsonPath('data.total_steps', 5)->assertJsonPath('data.protocol_version', 2);
+        $this->postJson($path.'/start')->assertOk()->assertJsonPath('data.total_steps', 9);
+        $this->postJson($path.'/v2/frame', ['token' => str_repeat('c', 64), 'image' => UploadedFile::fake()->image('live.jpg')])->assertOk();
+        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/api/v2/verifications/'.$id.'/live/frame') && $request['tenant_id'] === $this->tenant->id && $request['subject_id'] === $this->driver->public_id);
+        $this->invalidChallenge = true;
+        $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+        $this->invalidChallenge = false;
+        $this->withinTenant($this->tenant, $this->driver, fn () => KycVerification::query()->whereKey($id)->update(['review_mode' => 'automatic']));
+        $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+        $this->withinTenant($this->tenant, $this->driver, fn () => KycVerification::query()->whereKey($id)->update(['review_mode' => 'manual']));
+        $previous = app()->environment();
+        $this->travel(61)->seconds();
+        app()->instance('env', 'production');
+        try {
+            $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+        } finally {
+            app()->instance('env', $previous);
+        }
+        $other = $this->createUser();
+        $this->withinTenant($this->tenant, $other, fn () => $this->createMembership($this->tenant, $other));
+        $this->login($other, $this->tenant);
+        $this->postJson($path.'/v2/start')->assertNotFound();
+    }
+
+    public function test_production_guided_capture_requires_explicit_testing_and_manual_review(): void
+    {
+        config()->set([
+            'kyc.assurance_profile' => 'optical_v1',
+            'kyc.guided_capture_enabled' => true,
+            'kyc.guided_capture_production_testing_enabled' => false,
+            'kyc.automatic_verification_enabled' => false,
+            'kyc.url' => 'https://kyc.test',
+        ]);
+        $id = $this->postJson('/api/v1/kyc/start', $this->payload())->assertCreated()->json('data.id');
+        $path = '/api/v1/kyc/verification/'.$id.'/live';
+        $previous = app()->environment();
+        app()->instance('env', 'production');
+        try {
+            $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+            config()->set('kyc.guided_capture_production_testing_enabled', true);
+            $this->getJson('/api/v1/kyc/status')->assertOk()->assertJsonPath('data.guided_live_capture_available', true);
+            $this->postJson($path.'/v2/start')->assertOk()->assertJsonPath('data.total_steps', 5);
+            $this->postJson($path.'/start')->assertOk()->assertJsonPath('data.total_steps', 9);
+            config()->set('kyc.automatic_verification_enabled', true);
+            $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+            config()->set('kyc.automatic_verification_enabled', false);
+            $this->withinTenant($this->tenant, $this->driver, fn () => KycVerification::query()->whereKey($id)->update(['review_mode' => 'automatic']));
+            $this->postJson($path.'/v2/start')->assertServiceUnavailable();
+        } finally {
+            app()->instance('env', $previous);
+        }
     }
 
     public function test_callback_replay_duplicates_out_of_order_and_manual_decision(): void

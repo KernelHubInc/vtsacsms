@@ -297,6 +297,7 @@ GoRouter createAppRouter(AppDependencies dependencies, {Uri? initialUri}) {
           repository: dependencies.kycRepository,
           name: dependencies.auth.user?.name ?? '',
           profile: dependencies.auth.user,
+          supportUrl: dependencies.environment.apiBaseUrl.resolve('/support'),
         ),
       ),
       GoRoute(

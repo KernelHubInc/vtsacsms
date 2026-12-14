@@ -13,6 +13,6 @@ final class ListChargingReceipts extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Receipt requests for settled charging payments. Search by session reference. Mail server acceptance does not confirm inbox delivery; check Spam and provider logs when a receipt is missing. Times are UTC.';
+        return 'Receipt requests for settled charging payments. Search by session reference. Mail server acceptance does not confirm inbox delivery; check Spam and provider logs when a receipt is missing. Times are Philippine time (GMT+8).';
     }
 }

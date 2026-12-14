@@ -5,8 +5,13 @@ import 'package:vtsa_mobile/core/network/api_client.dart';
 import 'package:vtsa_mobile/features/kyc/domain/kyc_repository.dart';
 
 final class ApiKycRepository implements KycRepository {
-  const ApiKycRepository(this.client);
+  const ApiKycRepository(
+    this.client, {
+    this.guidedCapture = const bool.fromEnvironment('KYC_GUIDED_CAPTURE'),
+  });
   final ApiClient client;
+  final bool guidedCapture;
+  String get livePath => guidedCapture ? 'live/v2' : 'live';
 
   Future<Map<String, dynamic>> _read(
     Future<Response<Map<String, dynamic>>> request,
@@ -63,7 +68,7 @@ final class ApiKycRepository implements KycRepository {
 
   @override
   Future<Map<String, dynamic>> startLive(String id) =>
-      _read(client.dio.post('/api/v1/kyc/verification/$id/live/start'));
+      _read(client.dio.post('/api/v1/kyc/verification/$id/$livePath/start'));
 
   @override
   Future<Map<String, dynamic>> liveFrame(
@@ -72,7 +77,7 @@ final class ApiKycRepository implements KycRepository {
     Uint8List bytes,
   ) => _read(
     client.dio.post(
-      '/api/v1/kyc/verification/$id/live/frame',
+      '/api/v1/kyc/verification/$id/$livePath/frame',
       data: FormData.fromMap({
         'token': token,
         'image': MultipartFile.fromBytes(bytes, filename: 'live.jpg'),
