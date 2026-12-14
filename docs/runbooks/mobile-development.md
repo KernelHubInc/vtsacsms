@@ -55,6 +55,8 @@ To exercise scanning on a real device, verify allow, deny, deny-permanently, cam
 
 The Git pre-push hook runs Flutter analysis and all unit/widget tests. Commit KYC application, domain, data, and presentation files together with `pubspec.yaml` and `pubspec.lock`; the capture screens require both `camera` and `image_picker`. A screen-only commit can produce cascading missing-import errors even when the screen itself is valid. Run `flutter pub get` after switching branches or changing dependencies.
 
+CI builds the debug APK in the emulator action's pre-launch hook, after SDK setup and before starting the device. This keeps initial SDK/NDK installation and cold Gradle compilation outside the emulator run. The same integration journeys then run with verbose diagnostics. If the device goes offline or the Dart Development Service fails to start, inspect device and service startup output before retrying; keep the test assertions and release checks in place. This CI ordering does not change production build settings.
+
 Email verification preserves the session token when `/me` returns `email_unverified`, so the driver can resend the email. After a cold start with no confirmed profile, an offline or timed-out request keeps browsing blocked until verification can be checked. A `401` during the verification check clears the token and returns to sign-in.
 
 Run from `apps/mobile`:
