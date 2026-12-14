@@ -45,9 +45,9 @@ final class ChargingReceiptResource extends Resource
                     'accepted', 'sent_legacy' => 'success', 'retrying' => 'danger', default => 'warning',
                 }),
             TextColumn::make('attempt_count')->label('Attempts')->numeric()->sortable(),
-            TextColumn::make('created_at')->label('Queued (UTC)')->dateTime(timezone: 'UTC')->sortable(),
-            TextColumn::make('last_attempt_at')->label('Last attempt (UTC)')->dateTime(timezone: 'UTC')->placeholder('Not recorded')->sortable(),
-            TextColumn::make('sent_at')->label('Sent (UTC)')->dateTime(timezone: 'UTC')->placeholder('Not sent')->sortable(),
+            TextColumn::make('created_at')->label('Queued (GMT+8)')->dateTime('M j, Y H:i:s', timezone: 'Asia/Manila')->sortable(),
+            TextColumn::make('last_attempt_at')->label('Last attempt (GMT+8)')->dateTime('M j, Y H:i:s', timezone: 'Asia/Manila')->placeholder('Not recorded')->sortable(),
+            TextColumn::make('sent_at')->label('Sent (GMT+8)')->dateTime('M j, Y H:i:s', timezone: 'Asia/Manila')->placeholder('Not sent')->sortable(),
             TextColumn::make('last_error_code')->label('Last issue')->formatStateUsing(self::errorLabel(...))->placeholder('None recorded')->wrap(),
         ])->filters([
             SelectFilter::make('delivery_status')->label('Email status')->options([
@@ -70,7 +70,7 @@ final class ChargingReceiptResource extends Resource
                 TextEntry::make('mailer')->placeholder('Not recorded'),
                 TextEntry::make('message_id')->label('Mail message reference')->copyable()->placeholder('Not recorded')->columnSpanFull(),
                 TextEntry::make('last_error_code')->label('Last issue')->formatStateUsing(self::errorLabel(...))->placeholder('None recorded'),
-                TextEntry::make('available_at')->label('Next retry (UTC)')->dateTime(timezone: 'UTC')
+                TextEntry::make('available_at')->label('Next retry (GMT+8)')->dateTime('M j, Y H:i:s', timezone: 'Asia/Manila')
                     ->visible(fn (ChargingEmailDelivery $record): bool => $record->sent_at === null),
             ])->modalDescription('Accepted means the mail server accepted the message. Inbox, spam placement and later bounces are not confirmed here. Older sent records do not contain a message reference.'),
         ])->defaultSort('created_at', 'desc')->poll('30s');

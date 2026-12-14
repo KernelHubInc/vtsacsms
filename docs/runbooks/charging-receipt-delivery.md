@@ -4,6 +4,8 @@
 
 In **Administration > Finance > Charging receipts**, search for the session reference from the driver's Activity screen. The read-only page requires tenant-wide `audit.events.view` permission. It does not grant operators access to all tenant receipts. Records are tenant scoped; recipient addresses and receipt payloads are not exposed in the table.
 
+Queued, last-attempt, sent and next-retry timestamps display in `Asia/Manila` (GMT+8), including date/year rollovers. Sorting, persistence, scheduling and delivery claims continue to use UTC instants. This display change requires only the admin/backend release; no new mobile build or data migration is needed.
+
 The table contains recorded receipt requests for settled customer sessions, not every charging session. A session awaiting settlement has no receipt request yet. Check Session diagnostics and payment state first if no row exists.
 
 | Status | Meaning |

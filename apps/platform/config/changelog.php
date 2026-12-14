@@ -6,6 +6,15 @@ return [
     // Publish only verified, customer-safe changes. Dates use Asia/Manila.
     'releases' => [
         [
+            'id' => '2026-12-receipt-timezone',
+            'date' => '2026-12-14',
+            'environments' => ['staging', 'production'],
+            'title' => 'Charging receipt times in Philippine time',
+            'changes' => [
+                ['type' => 'Fixed', 'text' => 'Charging receipt delivery dates and next-retry details display Philippine time (GMT+8) with clear labels.'],
+            ],
+        ],
+        [
             'id' => '2026-12-guided-kyc-production-testing',
             'date' => '2026-12-14',
             'environments' => ['staging', 'production'],

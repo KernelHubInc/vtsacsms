@@ -15,6 +15,7 @@ use App\Modules\Notifications\Domain\Models\ChargingEmailDelivery;
 use App\Modules\Notifications\Mail\ChargingSummaryMail;
 use App\Modules\Organizations\Domain\PermissionKey;
 use Carbon\CarbonImmutable;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Mail\PendingMail;
 use Illuminate\Mail\SentMessage;
@@ -136,6 +137,42 @@ final class ChargingReceiptTrackingTest extends TenantSecurityTestCase
             self::assertFalse(ChargingReceiptResource::canDelete($local));
             $assignment->delete();
             self::assertFalse(ChargingReceiptResource::canView($local));
+        });
+    }
+
+    public function test_admin_receipt_times_use_philippine_time_across_year_rollover_without_changing_stored_instants(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31T20:03:04Z'));
+        $user = $this->createUser();
+        $tenant = $this->createTenant('receipt-timezone');
+        $this->actingAs($user);
+        Filament::setCurrentPanel('admin');
+        $this->withinTenant($tenant, $user, function () use ($user, $tenant): void {
+            $this->assignDirectly($tenant, $this->createMembership($tenant, $user), $this->createRole($tenant, 'receipt-audit', [PermissionKey::AuditView]));
+            $sent = $this->receipt($user->public_id);
+            $sent->forceFill([
+                'last_attempt_at' => CarbonImmutable::parse('2026-12-31T20:03:14Z'),
+                'sent_at' => CarbonImmutable::parse('2026-12-31T20:03:24Z'),
+            ])->save();
+            $queued = $this->receipt($user->public_id);
+            $queued->forceFill(['available_at' => CarbonImmutable::parse('2026-12-31T20:05:00Z')])->save();
+
+            Livewire::test(ListChargingReceipts::class)
+                ->assertTableColumnFormattedStateSet('created_at', 'Jan 1, 2027 04:03:04', $sent)
+                ->assertTableColumnFormattedStateSet('last_attempt_at', 'Jan 1, 2027 04:03:14', $sent)
+                ->assertTableColumnFormattedStateSet('sent_at', 'Jan 1, 2027 04:03:24', $sent)
+                ->assertSee('Philippine time (GMT+8)')
+                ->assertSee('Queued (GMT+8)')
+                ->assertSee('Last attempt (GMT+8)')
+                ->assertSee('Sent (GMT+8)')
+                ->mountAction(TestAction::make('view')->table($queued))
+                ->assertActionMounted(TestAction::make('view')->table($queued))
+                ->assertMountedActionModalSee(['Next retry (GMT+8)', 'Jan 1, 2027 04:05:00']);
+
+            self::assertTrue($sent->fresh()->created_at->equalTo(CarbonImmutable::parse('2026-12-31T20:03:04Z')));
+            self::assertTrue($sent->fresh()->sent_at->equalTo(CarbonImmutable::parse('2026-12-31T20:03:24Z')));
+            self::assertTrue($queued->fresh()->available_at->equalTo(CarbonImmutable::parse('2026-12-31T20:05:00Z')));
+            self::assertSame('UTC', config('app.timezone'));
         });
     }
 
