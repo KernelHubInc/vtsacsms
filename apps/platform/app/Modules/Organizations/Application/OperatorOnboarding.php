@@ -40,6 +40,7 @@ final class OperatorOnboarding
     public function roles(User $actor): array
     {
         $roles = [];
+        $held = array_fill_keys(app(AuthorizationService::class)->effectivePermissions($actor), true);
         foreach (Role::query()->with('permissions')->orderBy('name')->get() as $role) {
             $permissions = $role->permissions->pluck('key')->all();
             if (! in_array(PermissionKey::OperatorPanelAccess->value, $permissions, true)
@@ -47,8 +48,7 @@ final class OperatorOnboarding
                 continue;
             }
             foreach ($permissions as $value) {
-                $permission = PermissionKey::tryFrom($value);
-                if ($permission === null || ! app(AuthorizationService::class)->allows($actor, $permission)) {
+                if (! isset($held[$value])) {
                     continue 2;
                 }
             }

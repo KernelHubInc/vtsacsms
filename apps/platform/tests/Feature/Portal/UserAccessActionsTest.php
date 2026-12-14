@@ -7,6 +7,7 @@ namespace Tests\Feature\Portal;
 use App\Filament\Operator\Resources\Memberships\Pages\ListMemberships;
 use App\Filament\Platform\Pages\OnboardOperator;
 use App\Models\User;
+use App\Modules\Locations\Domain\Models\Site;
 use App\Modules\Organizations\Application\AuthorizationService;
 use App\Modules\Organizations\Application\OperatorOnboarding;
 use App\Modules\Organizations\Application\WorkforceRolePresets;
@@ -129,6 +130,7 @@ final class UserAccessActionsTest extends TenantSecurityTestCase
             ));
             $role = Role::query()->where('key', WorkforceRolePreset::OperatorAccessAdministrator->value)->sole();
             self::assertArrayHasKey((string) $role->getKey(), app(OperatorOnboarding::class)->roles($this->actor));
+            self::assertArrayNotHasKey((string) $this->restrictedRole->getKey(), app(OperatorOnboarding::class)->roles($this->actor));
             self::assertFalse(app(AuthorizationService::class)->allows($this->actor, PermissionKey::BillingView));
             Livewire::test(ListMemberships::class)->mountAction('inviteUser')
                 ->set('mountedActions.0.data.email', 'operator-access@example.test')
@@ -152,6 +154,24 @@ final class UserAccessActionsTest extends TenantSecurityTestCase
                 ->set('mountedActions.0.data.role_id', $this->role->getKey())
                 ->callMountedAction()->assertHasActionErrors(['membership_id']);
             self::assertSame(0, $member->assignments()->count());
+        });
+    }
+
+    public function test_onboarding_explains_an_operator_only_role_at_site_scope(): void
+    {
+        $this->prepareAccess('production', 'admin');
+        app(WorkforceRolePresets::class)->sync();
+        $this->withinTenant($this->tenant, $this->actor, function (): void {
+            $site = Site::factory()->activePublic()->create(['operator_organization_id' => $this->operator->getKey()]);
+            $role = Role::query()->where('key', WorkforceRolePreset::OperatorAccessAdministrator->value)->sole();
+            Livewire::test(OnboardOperator::class)
+                ->set('mode', 'existing')->set('organization_id', $this->operator->getKey())
+                ->set('email', 'site-onboarding@example.test')->set('role_id', $role->getKey())
+                ->set('scope', 'site')->set('site_id', $site->getKey())
+                ->call('finish')->assertHasErrors(['role_id'])->assertSet('step', 2)
+                ->assertSet('completedOrganization', null);
+            $this->assertDatabaseCount('user_invitations', 0);
+            Notification::assertNothingSent();
         });
     }
 

@@ -11,6 +11,7 @@ use App\Modules\Organizations\Domain\Models\Organization;
 use App\Modules\Organizations\Domain\OrganizationType;
 use BackedEnum;
 use Filament\Pages\Page;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -110,6 +111,9 @@ final class OnboardOperator extends Page
                 default => 3,
             };
             throw $error;
+        } catch (AuthorizationException) {
+            $this->step = 2;
+            $this->addError('role_id', 'This role is not available for the selected coverage. Choose another role, select this operator’s sites, or ask a Super administrator.');
         }
     }
 
