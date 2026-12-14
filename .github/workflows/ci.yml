@@ -111,8 +111,8 @@ jobs:
           profile: pixel_6
           disable-animations: true
           working-directory: apps/mobile
-          script: flutter test integration_test --reporter expanded
-      - run: flutter build apk --debug --dart-define-from-file=dart_defines.example.json
+          pre-emulator-launch-script: flutter build apk --debug --dart-define-from-file=dart_defines.example.json
+          script: flutter test integration_test --reporter expanded --verbose
 
   gateway:
     name: OCPP gateway
