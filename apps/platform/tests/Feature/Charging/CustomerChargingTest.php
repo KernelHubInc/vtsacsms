@@ -666,6 +666,11 @@ final class CustomerChargingTest extends TenantSecurityTestCase
                 $current->establish($context);
             }
             $payload = $check->payload;
+            $check->update(['payload' => array_reverse($payload, true)]);
+            self::assertTrue($refresh->authorizes($check), 'PostgreSQL JSONB key ordering must not deny the status check.');
+            self::assertTrue($job->serviceContextIsAuthorized());
+            $check->update(['payload' => ['requested_message' => 'StatusNotification', 'connector_id' => '1']]);
+            self::assertFalse($refresh->authorizes($check), 'Ignoring key order must not loosen value types.');
             $check->update(['payload' => ['requested_message' => 'BootNotification']]);
             self::assertFalse($refresh->authorizes($check));
             self::assertFalse($job->serviceContextIsAuthorized());

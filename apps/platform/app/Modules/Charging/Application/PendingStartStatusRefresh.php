@@ -18,6 +18,7 @@ use App\Modules\Identity\Domain\ActorType;
 use App\Modules\Integrations\Application\OutboxRecorder;
 use App\Modules\Tenancy\Application\CurrentTenant;
 use App\Modules\Tenancy\Application\Queue\TenantJobEnvelope;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -83,8 +84,11 @@ final readonly class PendingStartStatusRefresh
             || $command->charging_station_id !== $session->charging_station_id
             || $command->connector_id !== $session->connector_id
             || $command->charge_point_identity !== $session->charge_point_identity
-            || ($command->expected_state['protocol'] ?? null) !== $session->protocol
-            || $command->payload !== $this->payload($session)) {
+            || ($command->expected_state['protocol'] ?? null) !== $session->protocol) {
+            return false;
+        }
+        $payload = $this->payload($session);
+        if ($payload === null || Arr::sortRecursive($command->payload) !== Arr::sortRecursive($payload)) {
             return false;
         }
         $owner = CustomerChargingSession::query()->where('session_id', $session->getKey())->whereNull('settled_at')->first();

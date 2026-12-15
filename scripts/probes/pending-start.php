@@ -134,7 +134,9 @@ try {
                 {
                     public function dispatch(ChargerCommand $command): GatewayCommandResult
                     {
-                        ensure($command->ocpp_action === 'TriggerMessage' && $command->payload === ['requested_message' => 'StatusNotification', 'connector_id' => 1], 'Unexpected wire request');
+                        ensure($command->ocpp_action === 'TriggerMessage' && count($command->payload) === 2
+                            && ($command->payload['requested_message'] ?? null) === 'StatusNotification'
+                            && ($command->payload['connector_id'] ?? null) === 1, 'Unexpected wire request');
 
                         return new GatewayCommandResult('completed', ['status' => 'Accepted']);
                     }
