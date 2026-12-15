@@ -149,7 +149,13 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             } catch (ValidationException $exception) {
                 self::assertArrayHasKey('reason', $exception->errors());
             }
-            $restoreCheck = $recovery->request($actor, $session, $data, restore: true);
+            try {
+                $recovery->request($actor, $session, $data, restore: true);
+                self::fail('Returning a potentially plugged-in EV must require separate physical confirmation.');
+            } catch (ValidationException $exception) {
+                self::assertArrayHasKey('disconnected_confirmed', $exception->errors());
+            }
+            $restoreCheck = $recovery->request($actor, $session, [...$data, 'disconnected_confirmed' => true], restore: true);
             $this->dispatchRecovery($restoreCheck);
             $this->travel(1)->seconds();
             $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
@@ -158,6 +164,9 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             $this->dispatchRecovery($restore);
             $this->travel(1)->seconds();
             $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+            self::assertSame(0, $isolation->recoveryTransitions()->where('to_state', 'restored')->count(), 'Preparing must not clear the recovery fence.');
+            $this->travel(1)->seconds();
+            $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Available', 'connection_id' => $socket]);
             $recovery->assertNoRecovery($session->charging_station_id, $session->connector_id);
             $recovery->advance($session);
             self::assertSame(1, $isolation->recoveryTransitions()->where('to_state', 'restored')->count());

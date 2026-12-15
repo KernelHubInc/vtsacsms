@@ -51,6 +51,7 @@ final readonly class PendingStartRecovery
         $data = Validator::make($data, [
             'reason' => ['required', 'string', 'min:10', 'max:500'],
             'confirmed' => ['required', 'accepted'],
+            'disconnected_confirmed' => $restore ? ['required', 'accepted'] : ['prohibited'],
         ])->validate();
 
         return DB::transaction(function () use ($actor, $session, $data, $restore): ChargerCommand {
@@ -63,7 +64,7 @@ final readonly class PendingStartRecovery
                     ->where('type', ChargerCommandType::RestoreRecoveryConnector)->latest('id')->firstOrFail();
             }
             $this->require($restore ? $this->mayRestore($session, $isolation) : $this->unconfirmed($session),
-                $restore ? 'This connector is not eligible for a confirmed recovery return. Stop any active transaction first.'
+                $restore ? 'Wait for confirmed isolation and cancellation before returning the disconnected connector to service.'
                     : 'Recovery requires an expired, unconfirmed customer start with no transaction or meter evidence. Use Remote stop for a confirmed transaction.');
             $connection = $this->connection($session);
             $this->require($connection !== null, 'The charger must be online before recovery can check its current status.');
@@ -88,6 +89,7 @@ final readonly class PendingStartRecovery
                 ['requested_message' => 'StatusNotification', 'connector_id' => $connector->connectorNumber],
                 'pending-recovery-check-'.$session->getKey().'-'.$operation.'-'.(clone $checks)->count(), self::CHECK_REASON,
                 ['connection_id' => $connection->connection_id, 'protocol' => $session->protocol, 'recovery_operation' => $operation,
+                    'disconnected_confirmed' => $restore,
                     'isolation_command_id' => $isolation?->getKey(), 'workflow_deadline_at' => now('UTC')->addMinutes(2)->toISOString()]);
             app(AuditRecorder::class)->record(new AuditEntry('charging.pending_recovery.requested', 'charging_session',
                 (string) $session->getKey(), AuditResult::Succeeded, reason: $data['reason'],
@@ -125,7 +127,8 @@ final readonly class PendingStartRecovery
                 if ($isolation !== null || ! $this->unconfirmed($session) || $signal->reported_status !== 'preparing') {
                     return;
                 }
-            } elseif (! $this->mayRestore($session, $isolation) || ! in_array($signal->reported_status, ['unavailable', 'available', 'preparing'], true)) {
+            } elseif (! $this->mayRestore($session, $isolation) || ($check->expected_state['disconnected_confirmed'] ?? null) !== true
+                || ! in_array($signal->reported_status, ['unavailable', 'available'], true)) {
                 return;
             }
             if ($restoring && $isolation !== null && $this->isolationEvidence($session, $isolation)
@@ -149,6 +152,7 @@ final readonly class PendingStartRecovery
                 ['connector_id' => $connector->connectorNumber, 'type' => $restoring ? 'Operative' : 'Inoperative'], $key,
                 $restoring ? 'operator.pending_recovery_restore' : 'operator.pending_start_isolate',
                 ['connection_id' => $signal->ocpp_connection_id, 'protocol' => $session->protocol,
+                    'disconnected_confirmed' => $restoring,
                     'recovery_check_id' => (string) $check->getKey(), 'isolation_command_id' => $isolation?->getKey(),
                     'workflow_deadline_at' => $check->expected_state['workflow_deadline_at']]);
         });
@@ -203,6 +207,7 @@ final readonly class PendingStartRecovery
         if ($command->type === ChargerCommandType::RefreshStatus && $command->reason_code === self::CHECK_REASON) {
             $restore = ($command->expected_state['recovery_operation'] ?? null) === 'restore';
             $this->require(in_array($command->expected_state['recovery_operation'] ?? null, ['restore', 'isolate'], true)
+                && (! $restore || ($command->expected_state['disconnected_confirmed'] ?? null) === true)
                 && ($restore ? $this->mayRestore($session, $this->isolation($session)) : $this->unconfirmed($session)), 'The recovery status request is no longer eligible.');
             $payload = ['requested_message' => 'StatusNotification', 'connector_id' => $connector->connectorNumber];
             $this->require($command->ocpp_action === 'TriggerMessage' && Arr::sortRecursive($command->payload) === Arr::sortRecursive($payload), 'The recovery status payload changed.');
@@ -222,8 +227,10 @@ final readonly class PendingStartRecovery
             && $signal !== null && ($check->expected_state['connection_id'] ?? null) === $connection->connection_id,
             'Fresh, authorized connector status is required before changing availability.');
         $this->require($restore ? $this->mayRestore($session, $isolation) : $this->unconfirmed($session), 'Charging evidence changed while recovery was queued.');
-        $this->require($restore ? in_array($signal->reported_status, ['available', 'preparing', 'unavailable'], true) : $signal->reported_status === 'preparing', 'The connector is no longer in the expected recovery state.');
+        $this->require($restore ? in_array($signal->reported_status, ['available', 'unavailable'], true) : $signal->reported_status === 'preparing', 'The connector is no longer in the expected recovery state.');
         if ($restore) {
+            $this->require(($check->expected_state['disconnected_confirmed'] ?? null) === true && ($command->expected_state['disconnected_confirmed'] ?? null) === true,
+                'An operator must confirm the EV is disconnected before returning this connector.');
             $this->require($isolation !== null && ($command->expected_state['isolation_command_id'] ?? null) === (string) $isolation->getKey(), 'The isolated connector reference changed.');
             $this->require(! ($this->isolationEvidence($session, $isolation)
                 && CustomerChargingSession::query()->where('session_id', $session->getKey())->whereNull('settled_at')->exists()), 'Wait for cancellation and wallet reconciliation before returning this isolated connector.');
@@ -353,16 +360,13 @@ final readonly class PendingStartRecovery
 
     private function mayRestore(ChargingSession $session, ?ChargerCommand $isolation): bool
     {
-        if ($isolation === null || $isolation->dispatched_at === null || ! $isolation->state->isTerminal()
-            || $isolation->state === ChargerCommandState::Rejected || $this->otherActive($session) || $this->unprocessedEvidence($session)) {
+        if ($isolation === null || $isolation->dispatched_at === null || ! $this->accepted($isolation)
+            || $this->otherActive($session) || $this->unprocessedEvidence($session)) {
             return false;
         }
         $owner = CustomerChargingSession::query()->where('session_id', $session->getKey())->first();
-        if ($owner?->settled_at !== null && in_array($session->state->value, ['completed', 'cancelled', 'failed', 'expired'], true)) {
-            return true;
-        }
 
-        return $this->unconfirmed($session) && $isolation->expires_at->addMinute()->isPast();
+        return $owner?->settled_at !== null && in_array($session->state->value, ['completed', 'cancelled', 'failed', 'expired'], true);
     }
 
     private function completeRestore(ChargingSession $session, ChargerCommand $isolation): void
@@ -377,8 +381,9 @@ final readonly class PendingStartRecovery
             $connector = app(ConnectorSnapshotQuery::class)->byId($session->connector_id);
             if ($connector !== null && $connector->connectorNumber > 0 && $this->sameTarget($session, $command)
                 && $command->ocpp_action === 'ChangeAvailability' && $command->reason_code === 'operator.pending_recovery_restore'
+                && ($command->expected_state['disconnected_confirmed'] ?? null) === true
                 && Arr::sortRecursive($command->payload) === Arr::sortRecursive(['connector_id' => $connector->connectorNumber, 'type' => 'Operative'])
-                && $this->accepted($command) && $signal !== null && in_array($signal->reported_status, ['available', 'preparing'], true)) {
+                && $this->accepted($command) && $signal !== null && $signal->reported_status === 'available') {
                 app(StateTransitionRecorder::class)->record('recovery', (string) $isolation->getKey(), 'isolated', 'restored',
                     'recovery_connector_returned', ['restore_command_id' => (string) $command->getKey(),
                         'connection_id' => $signal->ocpp_connection_id, 'observed_at' => $signal->last_ocpp_event_at?->toISOString()]);

@@ -152,6 +152,8 @@ final class ChargingSessionResource extends Resource
                     ? 'I confirm this connector may return to service. This does not start charging.'
                     : 'I confirm this connector may be taken out of service. Funds remain held until safe cancellation is confirmed.')
                     ->accepted()->required(),
+                Checkbox::make('disconnected_confirmed')->label('I have confirmed the EV is disconnected and no power is flowing.')
+                    ->accepted()->required()->visible($restore)->dehydrated($restore),
             ])
             ->visible(function (ChargingSession $record) use ($restore): bool {
                 $user = auth()->user();
@@ -162,6 +164,7 @@ final class ChargingSessionResource extends Resource
                 $isolation = $record->commands->first(fn (ChargerCommand $command): bool => $command->type->value === 'recover_pending_start');
                 if ($restore) {
                     return $isolation !== null && $isolation->dispatched_at !== null && $isolation->state->isTerminal()
+                        && in_array($record->state->value, ['completed', 'cancelled', 'failed', 'expired'], true)
                         && $isolation->state->value !== 'rejected' && ! $isolation->recoveryTransitions->contains('to_state', 'restored');
                 }
 

@@ -180,7 +180,7 @@ try {
                         ensure($session->refresh()->state->value === 'cancelled', 'Isolation not reconciled');
                         ensure($wallet->summary($actor->public_id, 'live')['available_minor'] === 100, 'Unused hold not released once');
                         ensure($wallet->summary($actor->public_id, 'live')['reserved_minor'] === 0, 'Hold remains after isolation');
-                        $check = $recovery->request($actor, $session, $data, restore: true);
+                        $check = $recovery->request($actor, $session, [...$data, 'disconnected_confirmed' => true], restore: true);
                         $dispatch($check);
                         $tick();
                         $event('status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
@@ -188,7 +188,7 @@ try {
                         ensure($restore->payload['type'] === 'Operative', 'Wrong return operation');
                         $dispatch($restore);
                         $tick();
-                        $event('status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+                        $event('status_notification', ['connector_id' => 1, 'status' => 'Available', 'connection_id' => $socket]);
                         $recovery->assertNoRecovery((string) $station->getKey(), (string) $connector->getKey());
                         ensure($isolation->recoveryTransitions()->where('to_state', 'restored')->count() === 1, 'Missing durable return confirmation');
                     }
