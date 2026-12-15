@@ -98,7 +98,14 @@ final readonly class StationRecovery
         abort_unless(config('features.ocpp') && config('features.remote_charging'), 403);
         $this->stations->controlTarget($actor, $stationId, PermissionKey::AssetView);
 
-        return $this->stations->controlTarget($actor, $stationId, $type->permission());
+        $target = $this->stations->controlTarget($actor, $stationId, $type->permission());
+        if ($type === ChargerCommandType::RestartCharger) {
+            foreach (app(ConnectorSnapshotQuery::class)->forStation($stationId) as $connector) {
+                app(PendingStartRecovery::class)->assertNoRecovery($stationId, $connector->connectorId);
+            }
+        }
+
+        return $target;
     }
 
     public function validateDispatch(ChargerCommand $command): void
@@ -130,9 +137,6 @@ final readonly class StationRecovery
     {
         $connection = app(StationConnectionQuery::class)->forStations([$stationId])[$stationId] ?? null;
         $connectors = app(ConnectorSnapshotQuery::class)->forStation($stationId);
-        foreach ($connectors as $connector) {
-            app(PendingStartRecovery::class)->assertNoRecovery($stationId, $connector->connectorId);
-        }
         $busy = ChargingSession::query()->where('charging_station_id', $stationId)
             ->whereNotIn('state', ['completed', 'failed', 'cancelled', 'expired'])->exists();
         $reserved = ConnectorReservation::query()->whereIn('connector_id', array_map(fn ($item): string => $item->connectorId, $connectors))

@@ -47,7 +47,8 @@ final readonly class PendingStartRecovery
     public function request(User $actor, ChargingSession $session, array $data, bool $restore = false): ChargerCommand
     {
         $this->authorize($actor, $session);
-        abort_unless(app(CurrentTenant::class)->get()->actorId === $actor->public_id, 403);
+        $context = app(CurrentTenant::class)->get();
+        abort_unless($context->actorType === ActorType::Human && $context->actorId === $actor->public_id, 403);
         $data = Validator::make($data, [
             'reason' => ['required', 'string', 'min:10', 'max:500'],
             'confirmed' => ['required', 'accepted'],
@@ -267,7 +268,8 @@ final readonly class PendingStartRecovery
 
     public function canOperate(User $actor, ChargingSession $session): bool
     {
-        return $session->tenant_id === app(CurrentTenant::class)->get()->tenantId
+        return $actor->isEnabled() && config('features.ocpp') && config('features.remote_charging')
+            && $session->tenant_id === app(CurrentTenant::class)->get()->tenantId
             && app(AuthorizationService::class)->allows($actor, PermissionKey::ChargingRemoteCommand, new ResourceScope(ScopeType::Site, $session->site_id))
             && app(AuthorizationService::class)->allows($actor, PermissionKey::ChargingSessionView, new ResourceScope(ScopeType::Site, $session->site_id));
     }

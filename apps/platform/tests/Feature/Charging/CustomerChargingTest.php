@@ -25,6 +25,8 @@ use App\Modules\Charging\Application\OcppEventConsumer;
 use App\Modules\Charging\Application\PendingStartRecovery;
 use App\Modules\Charging\Application\PendingStartStatusRefresh;
 use App\Modules\Charging\Application\PrepaidChargingMonitor;
+use App\Modules\Charging\Application\StationRecovery;
+use App\Modules\Charging\Domain\ChargerCommandType;
 use App\Modules\Charging\Domain\Models\AuthorizationToken;
 use App\Modules\Charging\Domain\Models\ChargerCommand;
 use App\Modules\Charging\Domain\Models\ChargingBudgetSetting;
@@ -149,6 +151,16 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             } catch (ValidationException $exception) {
                 self::assertArrayHasKey('reason', $exception->errors());
             }
+            $controls = app(StationRecovery::class);
+            $idle = ['reason' => 'Release the cable after confirmed stopped isolation.', 'idle_confirmed' => true, 'connector_id' => (string) $connector->getKey()];
+            try {
+                $controls->request($actor, $session->charging_station_id, ChargerCommandType::RestartCharger, $idle, 'no-reset-during-isolation');
+                self::fail('Restart must not bypass an unresolved isolation fence.');
+            } catch (ValidationException $exception) {
+                self::assertArrayHasKey('reason', $exception->errors());
+            }
+            $unlock = $controls->request($actor, $session->charging_station_id, ChargerCommandType::UnlockConnector, $idle, 'explicit-idle-unlock');
+            $this->dispatchRecovery($unlock, 'Unlocked');
             try {
                 $recovery->request($actor, $session, $data, restore: true);
                 self::fail('Returning a potentially plugged-in EV must require separate physical confirmation.');
@@ -171,7 +183,8 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             $recovery->advance($session);
             self::assertSame(1, $isolation->recoveryTransitions()->where('to_state', 'restored')->count());
             self::assertSame(1, ChargerCommand::query()->where('type', 'remote_start')->count());
-            self::assertSame(0, ChargerCommand::query()->whereIn('type', ['remote_stop', 'restart_charger', 'unlock_connector'])->count());
+            self::assertSame(0, ChargerCommand::query()->whereIn('type', ['remote_stop', 'restart_charger'])->count());
+            self::assertSame(1, ChargerCommand::query()->where('type', 'unlock_connector')->count(), 'Only the explicitly requested idle unlock is sent.');
         });
     }
 
@@ -187,6 +200,12 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             $isolation = ChargerCommand::query()->where('type', 'recover_pending_start')->sole();
             if ($case === 'revoked role') {
                 DB::table('role_permissions')->where('permission_key', PermissionKey::ChargingRemoteCommand->value)->delete();
+            } elseif ($case === 'disabled account') {
+                $actor->update(['disabled_at' => now('UTC')]);
+            } elseif ($case === 'remote disabled') {
+                config(['features.remote_charging' => false]);
+            } elseif ($case === 'ocpp disabled') {
+                config(['features.ocpp' => false]);
             } elseif ($case === 'changed socket') {
                 StationConnection::query()->update(['connection_id' => (string) Str::ulid()]);
             } elseif ($case === 'connector zero') {
@@ -194,10 +213,10 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             } elseif ($case === 'late start') {
                 $this->event($tenant, $connector, 'start_transaction', ['connector_id' => 1, 'protocol_transaction_id' => 998, 'meter_start_wh' => 1000, 'authorization_status' => 'Accepted', 'connection_id' => $socket]);
             }
-            $blocked = in_array($case, ['revoked role', 'changed socket', 'connector zero', 'late start'], true);
+            $blocked = in_array($case, ['revoked role', 'disabled account', 'remote disabled', 'ocpp disabled', 'changed socket', 'connector zero', 'late start'], true);
             $this->dispatchRecovery($isolation, $case === 'scheduled' ? 'Scheduled' : ($case === 'rejected' ? 'Rejected' : 'Accepted'), $blocked, $case === 'timeout');
             $this->travel(1)->seconds();
-            if ($case !== 'changed socket') {
+            if (! in_array($case, ['changed socket', 'remote disabled', 'ocpp disabled'], true)) {
                 $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1,
                     'status' => $case === 'still preparing' ? 'Preparing' : 'Unavailable', 'connection_id' => $socket]);
             }
@@ -244,7 +263,7 @@ final class CustomerChargingTest extends TenantSecurityTestCase
     /** @return array<string,array{string}> */
     public static function pendingRecoveryFailures(): array
     {
-        return array_combine($cases = ['scheduled', 'rejected', 'timeout', 'still preparing', 'stale status', 'revoked role', 'changed socket', 'connector zero', 'late start'], array_map(fn (string $case): array => [$case], $cases));
+        return array_combine($cases = ['scheduled', 'rejected', 'timeout', 'still preparing', 'stale status', 'revoked role', 'disabled account', 'remote disabled', 'ocpp disabled', 'changed socket', 'connector zero', 'late start'], array_map(fn (string $case): array => [$case], $cases));
     }
 
     private function dispatchRecovery(ChargerCommand $command, string $response = 'Accepted', bool $blocked = false, bool $timeout = false): void
@@ -268,7 +287,8 @@ final class CustomerChargingTest extends TenantSecurityTestCase
         $tenant = $this->createTenant('pending-recovery');
         $this->withinTenant($tenant, $actor, function () use ($actor, $tenant, $operation): void {
             $connector = $this->fixture($actor);
-            $role = $this->createRole($tenant, 'recovery', [PermissionKey::ChargingRemoteCommand, PermissionKey::ChargingSessionView, PermissionKey::AssetView]);
+            $role = $this->createRole($tenant, 'recovery', [PermissionKey::ChargingRemoteCommand, PermissionKey::ChargingSessionView, PermissionKey::AssetView,
+                PermissionKey::ChargingConnectorUnlock, PermissionKey::ChargingStationRestart]);
             $this->assignDirectly($tenant, Membership::query()->where('user_id', $actor->id)->sole(), $role, new ResourceScope(ScopeType::Site, $connector->evse->station->site_id));
             $service = app(CustomerCharging::class);
             $quote = $service->prepare($actor->public_id, (string) $connector->getKey());

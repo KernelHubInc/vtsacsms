@@ -17,18 +17,19 @@ use App\Modules\Charging\Application\Gateway\GatewayCommandClient;
 use App\Modules\Charging\Application\Gateway\GatewayCommandResult;
 use App\Modules\Charging\Application\OcppEventConsumer;
 use App\Modules\Charging\Application\PendingStartRecovery;
-use App\Modules\Organizations\Domain\Models\Role;
-use App\Modules\Organizations\Domain\Models\RoleAssignment;
-use App\Modules\Organizations\Domain\PermissionKey;
 use App\Modules\Charging\Application\PrepaidChargingMonitor;
 use App\Modules\Charging\Domain\Models\ChargerCommand;
 use App\Modules\Charging\Domain\Models\ConnectorStatus;
 use App\Modules\Charging\Jobs\DispatchChargerCommand;
 use App\Modules\Identity\Domain\ActorType;
 use App\Modules\Locations\Domain\Models\Site;
+use App\Modules\Organizations\Application\PermissionCatalog;
 use App\Modules\Organizations\Domain\Models\Membership;
 use App\Modules\Organizations\Domain\Models\Organization;
+use App\Modules\Organizations\Domain\Models\Role;
+use App\Modules\Organizations\Domain\Models\RoleAssignment;
 use App\Modules\Organizations\Domain\OrganizationType;
+use App\Modules\Organizations\Domain\PermissionKey;
 use App\Modules\Tariffs\Application\PortalPricing;
 use App\Modules\Tariffs\Application\TariffManagementService;
 use App\Modules\Tenancy\Application\CurrentTenant;
@@ -61,14 +62,15 @@ if ($memory) {
 ensure(DB::transactionLevel() === 0, 'Unexpected open transaction');
 Queue::fake();
 Mail::fake();
-config(['features.pending_start_status_refresh' => false, 'features.pending_start_recovery' => true, 'kyc.required_for_charging' => false,
+config(['features.pending_start_status_refresh' => false, 'features.pending_start_recovery' => true,
+    'features.ocpp' => true, 'features.remote_charging' => true, 'kyc.required_for_charging' => false,
     'kyc.required_for_wallet' => false, 'kyc.required_for_payment' => false,
     'mobile_charging.maximum_reservation_minor' => 100]);
 $initial = CarbonImmutable::now('UTC');
 $tenantIds = [];
 DB::beginTransaction();
 try {
-    app(App\Modules\Organizations\Application\PermissionCatalog::class)->sync();
+    app(PermissionCatalog::class)->sync();
     foreach (['isolated', 'scheduled', 'late'] as $case) {
         CarbonImmutable::setTestNow($initial);
         Carbon\Carbon::setTestNow($initial);
@@ -135,11 +137,15 @@ try {
                 $check = $recovery->request($actor, $session, $data);
                 ensure($recovery->request($actor, $session, $data)->getKey() === $check->getKey(), 'Duplicate manual check');
                 $dispatch = function (ChargerCommand $command, string $status = 'Accepted') use ($tenant, $actor): void {
-                    $fake = new class($status) implements GatewayCommandClient {
+                    $fake = new class($status) implements GatewayCommandClient
+                    {
                         public function __construct(private string $status) {}
-                        public function dispatch(ChargerCommand $command): GatewayCommandResult {
+
+                        public function dispatch(ChargerCommand $command): GatewayCommandResult
+                        {
                             ensure(($command->payload['connector_id'] ?? null) === 1, 'Whole station command forbidden');
                             ensure(in_array($command->ocpp_action, ['TriggerMessage', 'ChangeAvailability'], true), 'Unexpected wire action');
+
                             return new GatewayCommandResult('completed', ['status' => $this->status], null);
                         }
                     };
