@@ -527,6 +527,20 @@ async def test_registered_charger_is_bound_to_its_enrolled_tenant() -> None:
         ),
         ("ocpp1.6", "UnlockConnector", {"connector_id": 1}, "Unlocked", {"connectorId": 1}),
         (
+            "ocpp1.6",
+            "TriggerMessage",
+            {"requested_message": "StatusNotification", "connector_id": 1},
+            "Accepted",
+            {"requestedMessage": "StatusNotification", "connectorId": 1},
+        ),
+        (
+            "ocpp2.0.1",
+            "TriggerMessage",
+            {"requested_message": "StatusNotification", "evse": {"id": 1, "connector_id": 1}},
+            "Accepted",
+            {"requestedMessage": "StatusNotification", "evse": {"id": 1, "connectorId": 1}},
+        ),
+        (
             "ocpp2.0.1",
             "UnlockConnector",
             {"evse_id": 2, "connector_id": 1},

@@ -7393,7 +7393,8 @@
             "type": "string",
             "enum": [
               "remote_start",
-              "remote_stop"
+              "remote_stop",
+              "refresh_status"
             ]
           },
           "state": {

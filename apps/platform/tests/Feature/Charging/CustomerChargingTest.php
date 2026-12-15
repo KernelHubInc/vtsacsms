@@ -13,6 +13,7 @@ use App\Modules\Assets\Domain\Models\ConnectorStandard;
 use App\Modules\Assets\Domain\Models\Evse;
 use App\Modules\Assets\Domain\Models\OcppVersion;
 use App\Modules\Billing\Application\PrepaidWallet;
+use App\Modules\Charging\Application\ChargerCommandStateMachine;
 use App\Modules\Charging\Application\CommandOutcomeService;
 use App\Modules\Charging\Application\CustomerCharging;
 use App\Modules\Charging\Application\Gateway\GatewayCommandClient;
@@ -20,6 +21,7 @@ use App\Modules\Charging\Application\Gateway\GatewayCommandResult;
 use App\Modules\Charging\Application\ManualSessionReviewService;
 use App\Modules\Charging\Application\MeterValueService;
 use App\Modules\Charging\Application\OcppEventConsumer;
+use App\Modules\Charging\Application\PendingStartStatusRefresh;
 use App\Modules\Charging\Application\PrepaidChargingMonitor;
 use App\Modules\Charging\Domain\Models\AuthorizationToken;
 use App\Modules\Charging\Domain\Models\ChargerCommand;
@@ -31,6 +33,7 @@ use App\Modules\Charging\Domain\Models\CustomerChargingSession;
 use App\Modules\Charging\Domain\Models\InboundOcppEvent;
 use App\Modules\Charging\Domain\Models\StationConnection;
 use App\Modules\Charging\Jobs\DispatchChargerCommand;
+use App\Modules\Identity\Domain\ActorType;
 use App\Modules\Locations\Domain\Models\Site;
 use App\Modules\Notifications\Application\ChargingReceiptPdf;
 use App\Modules\Notifications\Application\ChargingSummaryDelivery;
@@ -44,6 +47,7 @@ use App\Modules\Tariffs\Application\PortalPricing;
 use App\Modules\Tariffs\Application\TariffManagementService;
 use App\Modules\Tariffs\Domain\Models\PlatformFeePolicy;
 use App\Modules\Tenancy\Application\CurrentTenant;
+use App\Modules\Tenancy\Application\Queue\TenantJobEnvelope;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -570,6 +574,122 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             app(PrepaidChargingMonitor::class)->reconcile($id);
             self::assertSame(0, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
             self::assertSame(99, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['available_minor']);
+        });
+    }
+
+    public function test_cancelled_accepted_start_requests_bounded_status_checks_and_releases_only_on_idle_evidence(): void
+    {
+        $this->freezeTime();
+        config(['features.pending_start_status_refresh' => true]);
+        $actor = $this->createUser();
+        $tenant = $this->createTenant('accepted-start-status');
+        $this->withinTenant($tenant, $actor, function () use ($actor, $tenant): void {
+            $connector = $this->fixture($actor);
+            $service = app(CustomerCharging::class);
+            $quote = $service->prepare($actor->public_id, (string) $connector->getKey());
+            $session = $service->start($actor->public_id, $quote['quote']['id'], (string) $connector->getKey(), 'accepted-without-start');
+            $id = (string) $session->getKey();
+            $start = ChargerCommand::query()->where('session_id', $id)->firstOrFail();
+            $start->update(['state' => 'acknowledged', 'dispatched_at' => now(), 'acknowledged_at' => now()]);
+            $service->cancel($actor->public_id, $id, null);
+            self::assertSame(0, ChargerCommand::query()->where('type', 'refresh_status')->count());
+            $this->travel(181)->seconds();
+            $socket = (string) Str::ulid();
+            $this->event((string) $tenant->getKey(), $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+            for ($attempt = 1; $attempt <= 3; $attempt++) {
+                app(PrepaidChargingMonitor::class)->reconcile($id);
+                app(PrepaidChargingMonitor::class)->reconcile($id);
+                self::assertSame($attempt, ChargerCommand::query()->where('type', 'refresh_status')->count());
+                $check = ChargerCommand::query()->where('type', 'refresh_status')->latest('id')->firstOrFail();
+                self::assertSame('TriggerMessage', $check->ocpp_action);
+                self::assertSame(['requested_message' => 'StatusNotification', 'connector_id' => 1], $check->payload);
+                self::assertTrue(app(PendingStartStatusRefresh::class)->authorizes($check));
+                // Both an accepted check and an unsupported check remain requests, never physical idle evidence.
+                $check->update(['state' => $attempt === 1 ? 'acknowledged' : 'rejected']);
+                app(CommandOutcomeService::class)->apply($check);
+                self::assertSame('starting', $session->refresh()->state->value);
+                self::assertSame(100, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
+                $this->travel(61)->seconds();
+                $this->event((string) $tenant->getKey(), $connector, 'heartbeat', ['connection_id' => $socket]);
+            }
+            app(PrepaidChargingMonitor::class)->reconcile($id);
+            self::assertSame(3, ChargerCommand::query()->where('type', 'refresh_status')->count());
+            $this->event((string) $tenant->getKey(), $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Available', 'connection_id' => $socket]);
+            app(PrepaidChargingMonitor::class)->reconcile($id);
+            app(PrepaidChargingMonitor::class)->reconcile($id);
+            $service->cancel($actor->public_id, $id, null);
+            self::assertSame('cancelled', $session->refresh()->state->value);
+            self::assertSame(100, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['available_minor']);
+            self::assertSame(0, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
+            self::assertSame('not_required', $service->present($session)['payment_state']);
+            self::assertNotNull(CustomerChargingSession::query()->where('session_id', $id)->firstOrFail()->settled_at);
+            self::assertNull($service->active($actor->public_id));
+            self::assertSame(1, ChargerCommand::query()->where('type', 'remote_start')->count());
+            self::assertSame(0, ChargerCommand::query()->where('type', 'remote_stop')->count());
+        });
+    }
+
+    public function test_pending_status_check_revalidates_scope_target_connection_and_late_start(): void
+    {
+        $this->freezeTime();
+        config(['features.pending_start_status_refresh' => true]);
+        $actor = $this->createUser();
+        $tenant = $this->createTenant('status-check-guard');
+        $other = $this->createTenant('status-check-other');
+        $this->withinTenant($tenant, $actor, function () use ($actor, $tenant, $other): void {
+            $connector = $this->fixture($actor);
+            $service = app(CustomerCharging::class);
+            $quote = $service->prepare($actor->public_id, (string) $connector->getKey());
+            $session = $service->start($actor->public_id, $quote['quote']['id'], (string) $connector->getKey(), 'status-check-guard-start');
+            $id = (string) $session->getKey();
+            ChargerCommand::query()->where('session_id', $id)->firstOrFail()->update(['state' => 'acknowledged', 'dispatched_at' => now()]);
+            $service->cancel($actor->public_id, $id, null);
+            $this->travel(181)->seconds();
+            $socket = (string) Str::ulid();
+            $this->event((string) $tenant->getKey(), $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+            app(PrepaidChargingMonitor::class)->reconcile($id);
+            $check = ChargerCommand::query()->where('type', 'refresh_status')->firstOrFail();
+            $refresh = app(PendingStartStatusRefresh::class);
+            self::assertTrue($refresh->authorizes($check));
+            $current = app(CurrentTenant::class);
+            $context = $current->get();
+            $job = new DispatchChargerCommand((string) $check->getKey(), new TenantJobEnvelope(
+                jobId: (string) Str::ulid(), schemaVersion: 1, tenantId: $context->tenantId,
+                actorType: ActorType::Service, actorId: null, correlationId: $context->correlationId,
+                causationId: (string) $check->getKey(),
+            ));
+            self::assertTrue($job->serviceContextIsAuthorized());
+            $current->clear();
+            try {
+                $this->withinTenant($other, $actor, fn () => self::assertFalse($refresh->authorizes($check)));
+            } finally {
+                $current->establish($context);
+            }
+            $payload = $check->payload;
+            $check->update(['payload' => ['requested_message' => 'BootNotification']]);
+            self::assertFalse($refresh->authorizes($check));
+            self::assertFalse($job->serviceContextIsAuthorized());
+            $gateway = $this->createMock(GatewayCommandClient::class);
+            $gateway->expects(self::never())->method('dispatch');
+            $job->handle($gateway, app(ChargerCommandStateMachine::class), app(CommandOutcomeService::class));
+            self::assertSame('rejected', $check->refresh()->state->value);
+            self::assertSame('starting', $session->refresh()->state->value);
+            $check->update(['payload' => $payload, 'state' => 'requested']);
+            $connection = StationConnection::query()->firstOrFail();
+            $connection->update(['connected' => false]);
+            self::assertFalse($refresh->authorizes($check));
+            $connection->update(['connected' => true, 'connection_id' => (string) Str::ulid()]);
+            self::assertFalse($refresh->authorizes($check));
+            $connection->update(['connection_id' => $socket]);
+            $this->event((string) $tenant->getKey(), $connector, 'start_transaction', [
+                'connector_id' => 1, 'protocol_transaction_id' => 199, 'meter_start_wh' => 1000, 'authorization_status' => 'Accepted',
+            ]);
+            self::assertFalse($refresh->authorizes($check));
+            app(PrepaidChargingMonitor::class)->reconcile($id);
+            app(PrepaidChargingMonitor::class)->reconcile($id);
+            self::assertSame('stopping', $session->refresh()->state->value);
+            self::assertSame(1, ChargerCommand::query()->where('type', 'remote_stop')->count());
+            self::assertSame(100, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
         });
     }
 

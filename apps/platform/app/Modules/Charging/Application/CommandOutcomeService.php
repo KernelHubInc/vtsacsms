@@ -19,7 +19,7 @@ final readonly class CommandOutcomeService
 
     public function apply(ChargerCommand $command): void
     {
-        if ($command->type->isStationControl()) {
+        if ($command->type->isStationControl() || $command->type === ChargerCommandType::RefreshStatus) {
             return;
         }
         $session = $command->session()->lockForUpdate()->firstOrFail();

@@ -368,10 +368,12 @@ class _PhasePanel extends StatelessWidget {
             session.stoppedAt == null
         ? (
             Icons.pending_actions_outlined,
-            'Cancellation requested',
+            session.startedAt == null
+                ? 'Start not confirmed — cancellation pending'
+                : 'Cancellation requested',
             session.state == ChargingSessionState.stopping
                 ? 'A stop has been requested. Wait for the charger to confirm it has stopped before unplugging.'
-                : 'Your request is saved. If the charger reports a transaction, we will request a stop automatically. Reserved funds stay held until the outcome is confirmed. If this remains pending, contact your operator with the session reference below.',
+                : 'Charging has not been confirmed. Check the charger and vehicle. If no power is flowing and the charger allows it, disconnect the cable so the charger can report Available. Your reserved funds stay held until the outcome is confirmed. We will request a stop if charging starts late. You can leave this screen and return through Activity; do not submit another start.',
             VtsaOperationalState.finishing,
           )
         : switch (phase) {
@@ -771,7 +773,10 @@ class _Actions extends StatelessWidget {
   Widget build(BuildContext context) {
     final charging = dependencies.charging;
     final actions = <Widget>[];
-    if (session.isStoppedForReview) {
+    if (session.isStoppedForReview ||
+        (session.cancellationRequested &&
+            session.startedAt == null &&
+            !session.isTerminal)) {
       actions.addAll([
         VtsaButton(
           label: 'Back to home',

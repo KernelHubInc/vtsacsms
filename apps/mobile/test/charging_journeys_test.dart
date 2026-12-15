@@ -495,7 +495,16 @@ void main() {
       await tester.tap(find.text('Cancel start request'));
       await tester.pumpAndSettle();
       expect(repository.cancelCalls, 1);
-      expect(find.text('Cancellation requested'), findsOneWidget);
+      expect(
+        find.text('Start not confirmed — cancellation pending'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('We will request a stop if charging starts late.'),
+        findsOneWidget,
+      );
+      expect(find.text('Back to home'), findsOneWidget);
+      expect(find.text('View in Activity'), findsOneWidget);
       expect(find.text('Cancel pending start'), findsNothing);
       expect(fixture.dependencies.charging.hasUnfinishedSession, isTrue);
       expect(tester.takeException(), isNull);

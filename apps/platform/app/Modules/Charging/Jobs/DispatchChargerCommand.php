@@ -8,6 +8,7 @@ use App\Modules\Assets\Application\GatewayStationQuery;
 use App\Modules\Charging\Application\ChargerCommandStateMachine;
 use App\Modules\Charging\Application\CommandOutcomeService;
 use App\Modules\Charging\Application\Gateway\GatewayCommandClient;
+use App\Modules\Charging\Application\PendingStartStatusRefresh;
 use App\Modules\Charging\Application\StationRecovery;
 use App\Modules\Charging\Domain\ChargerCommandState;
 use App\Modules\Charging\Domain\ChargerCommandType;
@@ -51,6 +52,9 @@ final class DispatchChargerCommand implements ShouldQueue, TenantServiceJob
     public function serviceContextIsAuthorized(): bool
     {
         $command = ChargerCommand::query()->find($this->commandId);
+        if ($command?->type === ChargerCommandType::RefreshStatus && $this->envelope->causationId === $this->commandId) {
+            return app(PendingStartStatusRefresh::class)->authorizes($command);
+        }
         if ($command === null || $this->envelope->causationId !== $this->commandId
             || $command->type !== ChargerCommandType::RemoteStop) {
             return false;
@@ -102,6 +106,12 @@ final class DispatchChargerCommand implements ShouldQueue, TenantServiceJob
 
                     return null;
                 }
+            }
+            if ($command->type === ChargerCommandType::RefreshStatus
+                && ! app(PendingStartStatusRefresh::class)->authorizes($command)) {
+                $states->transition($command, ChargerCommandState::Rejected, 'pending_start_status_precondition_changed');
+
+                return null;
             }
             if ($command->type === ChargerCommandType::RemoteStop
                 && ($session === null || ! $command->targetsTransaction($session) || $session->stopped_at !== null
@@ -183,7 +193,7 @@ final class DispatchChargerCommand implements ShouldQueue, TenantServiceJob
 
         $accepted = $type === ChargerCommandType::UnlockConnector ? ['unlocked'] : ['accepted', 'scheduled'];
 
-        return (($status === null && ! $type->isStationControl()) || in_array($status, $accepted, true))
+        return (($status === null && ! $type->isStationControl() && $type !== ChargerCommandType::RefreshStatus) || in_array($status, $accepted, true))
             ? [ChargerCommandState::Acknowledged, 'charger_acknowledged_command']
             : [ChargerCommandState::Rejected, 'charger_rejected_command'];
     }

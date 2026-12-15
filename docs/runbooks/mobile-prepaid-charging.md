@@ -136,6 +136,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-stagin
 
 Acceptance checked: automated backend/mobile/gateway tests, authenticated internal command transport to a nonexistent ID, PostgreSQL migrations, physical charger heartbeat/Available status, and public APK download. No physical charging or real wallet debit was initiated. With no EV present, install and browse only. Physical Start, meter values, pause/resume, Stop and final wallet debit still need a supervised EV test.
 
+## Cancelled start still pending
+
+An accepted remote start without StartTransaction/TransactionEvent or meter evidence remains unconfirmed. Preparing and heartbeats are insufficient to release funds. The mobile cancellation view preserves the attempt in Activity and explains how to check the charger and EV before disconnecting. Never send another start while the outcome is unresolved.
+
+With [ADR 0049](../architecture/decisions/0049-pending-start-status-refresh.md) enabled, the monitor requests up to three connector-specific status notifications after cancellation and the start-deadline buffer. Inspect `refresh_status` diagnostics: Accepted confirms the request only; the subsequent Available notification on the current online connection allows the existing zero-cost reconciliation. Rejected/unsupported checks remain pending for operator investigation. Do not reset/unlock a charger or manually release money as a substitute for verified evidence. Deploy all readers before enabling `FEATURE_PENDING_START_STATUS_REFRESH`; add TriggerMessage to the existing gateway allowlist without removing any existing action.
+
 ## Short sessions awaiting time-billing review
 
 A time-priced session can receive fewer than two aggregate power samples before a confirmed StopTransaction. The CDR records `missing_energy_flow_evidence`; this is a billing exception, not evidence that the charger continued delivering power. Inspect the matched transaction stop, connector status and actual device before taking recovery action.

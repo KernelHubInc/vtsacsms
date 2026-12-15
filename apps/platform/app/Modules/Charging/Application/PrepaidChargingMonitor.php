@@ -50,6 +50,7 @@ final readonly class PrepaidChargingMonitor
 
                 return;
             }
+            app(PendingStartStatusRefresh::class)->request($session);
             $this->retryStoppedTimeReview($session);
             if ($session->failure_reason === 'prepaid_start_unconfirmed' || $session->state->value === 'review_required') {
                 $owner->forceFill(['payment_state' => 'requires_action'])->save();

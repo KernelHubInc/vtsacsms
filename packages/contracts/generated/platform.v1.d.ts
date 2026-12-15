@@ -2162,7 +2162,7 @@ export interface components {
             id: components["schemas"]["Ulid"];
             session_id: components["schemas"]["Ulid"];
             /** @enum {string} */
-            type: "remote_start" | "remote_stop";
+            type: "remote_start" | "remote_stop" | "refresh_status";
             /** @enum {string} */
             state: "requested" | "dispatched" | "acknowledged" | "rejected" | "timed_out" | "delivery_unknown" | "expired";
             correlation_id: components["schemas"]["Ulid"];

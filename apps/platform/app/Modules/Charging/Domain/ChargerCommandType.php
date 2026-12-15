@@ -10,6 +10,7 @@ enum ChargerCommandType: string
 {
     case RemoteStart = 'remote_start';
     case RemoteStop = 'remote_stop';
+    case RefreshStatus = 'refresh_status';
     case UnlockConnector = 'unlock_connector';
     case RestartCharger = 'restart_charger';
 
