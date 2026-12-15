@@ -64,7 +64,7 @@ final readonly class PendingStartRecovery
                     ->where('type', ChargerCommandType::RestoreRecoveryConnector)->latest('id')->firstOrFail();
             }
             $this->require($restore ? $this->mayRestore($session, $isolation) : $this->unconfirmed($session),
-                $restore ? 'Wait for confirmed isolation and cancellation before returning the disconnected connector to service.'
+                $restore ? 'Wait for the recovery deadline and safe connector evidence. Stop any confirmed transaction first.'
                     : 'Recovery requires an expired, unconfirmed customer start with no transaction or meter evidence. Use Remote stop for a confirmed transaction.');
             $connection = $this->connection($session);
             $this->require($connection !== null, 'The charger must be online before recovery can check its current status.');
@@ -360,13 +360,21 @@ final readonly class PendingStartRecovery
 
     private function mayRestore(ChargingSession $session, ?ChargerCommand $isolation): bool
     {
-        if ($isolation === null || $isolation->dispatched_at === null || ! $this->accepted($isolation)
-            || $this->otherActive($session) || $this->unprocessedEvidence($session)) {
+        if ($isolation === null || $isolation->dispatched_at === null || ! $isolation->state->isTerminal()
+            || $isolation->state === ChargerCommandState::Rejected || $this->otherActive($session) || $this->unprocessedEvidence($session)) {
             return false;
         }
         $owner = CustomerChargingSession::query()->where('session_id', $session->getKey())->first();
 
-        return $owner?->settled_at !== null && in_array($session->state->value, ['completed', 'cancelled', 'failed', 'expired'], true);
+        $settled = $owner?->settled_at !== null && in_array($session->state->value, ['completed', 'cancelled', 'failed', 'expired'], true);
+        if ($settled && $this->accepted($isolation)) {
+            return true;
+        }
+        $unused = $settled && $session->started_at === null && $session->protocol_transaction_id === null
+            && $session->meter_start_wh === null && $session->energy_wh === 0
+            && ! MeterReading::query()->where('session_id', $session->getKey())->exists();
+
+        return $isolation->expires_at->addMinute()->isPast() && ($this->unconfirmed($session) || $unused);
     }
 
     private function completeRestore(ChargingSession $session, ChargerCommand $isolation): void

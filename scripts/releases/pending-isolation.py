@@ -39,7 +39,7 @@ def generate(template: str, production: str, source: str, tree: str) -> str:
     end = result.index("    save(root / 'verified.json', result)", start)
     result = result[:start] + """    if environment == 'staging':
         result['pending_recovery'] = json.loads(out(['docker', 'exec', '-i', name, 'php'], input=(ROOT / 'verify-isolation.php').read_text()))
-        assert result['pending_recovery'] == {'pending_recovery': 'verified', 'isolation_release_once': True, 'scheduled_hold_retained': True, 'explicit_restore': True, 'late_start_stop_once': True, 'rolled_back': True}
+        assert result['pending_recovery'] == {'pending_recovery': 'verified', 'isolation_release_once': True, 'scheduled_hold_retained': True, 'scheduled_backout': True, 'explicit_restore': True, 'late_start_stop_once': True, 'rolled_back': True}
 """ + result[end:]
     start = result.index('\nmode = sys.argv[1]')
     result = result[:start] + """

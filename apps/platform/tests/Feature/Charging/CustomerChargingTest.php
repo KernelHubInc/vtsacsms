@@ -211,6 +211,33 @@ final class CustomerChargingTest extends TenantSecurityTestCase
             if ($case === 'late start') {
                 self::assertSame(1, ChargerCommand::query()->where('type', 'remote_stop')->count(), 'A late transaction must use the existing stop path.');
             }
+            if (in_array($case, ['scheduled', 'timeout'], true)) {
+                try {
+                    $recovery->request($actor, $session, ['reason' => 'Back out before the recovery deadline.',
+                        'confirmed' => true, 'disconnected_confirmed' => true], restore: true);
+                    self::fail('The in-flight isolation deadline buffer must elapse before a back-out.');
+                } catch (ValidationException $exception) {
+                    self::assertArrayHasKey('reason', $exception->errors());
+                }
+                $this->travelTo($isolation->expires_at->addSeconds(61));
+                $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
+                $check = $recovery->request($actor, $session->refresh(), ['reason' => 'Back out isolation after confirmed EV disconnection.',
+                    'confirmed' => true, 'disconnected_confirmed' => true], restore: true);
+                $this->dispatchRecovery($check);
+                $this->travel(1)->seconds();
+                $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
+                $this->dispatchRecovery(ChargerCommand::query()->where('type', 'restore_recovery_connector')->sole());
+                app(PrepaidChargingMonitor::class)->reconcile((string) $session->getKey());
+                self::assertNull($session->customer()->sole()->settled_at, 'Returning to service alone must not settle an uncertain start.');
+                self::assertSame(100, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
+                $this->travel(1)->seconds();
+                $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Available', 'connection_id' => $socket]);
+                app(PrepaidChargingMonitor::class)->reconcile((string) $session->getKey());
+                $recovery->assertNoRecovery($session->charging_station_id, $session->connector_id);
+                self::assertSame('cancelled', $session->refresh()->state->value);
+                self::assertSame(0, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
+                self::assertSame(100, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['available_minor']);
+            }
         });
     }
 

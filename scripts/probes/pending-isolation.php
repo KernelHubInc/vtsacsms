@@ -176,6 +176,24 @@ try {
                     if ($case === 'scheduled') {
                         ensure($session->customer()->sole()->settled_at === null, 'Scheduled treated as Accepted');
                         ensure($wallet->summary($actor->public_id, 'live')['reserved_minor'] === 100, 'Scheduled released funds');
+                        $at = $isolation->expires_at->addSeconds(61);
+                        CarbonImmutable::setTestNow($at);
+                        Carbon\Carbon::setTestNow($at);
+                        $event('status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
+                        $check = $recovery->request($actor, $session->refresh(), [...$data, 'disconnected_confirmed' => true], restore: true);
+                        $dispatch($check);
+                        $tick();
+                        $event('status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
+                        $dispatch(ChargerCommand::query()->where('session_id', $id)->where('type', 'restore_recovery_connector')->sole());
+                        $monitor->reconcile($id);
+                        ensure($session->customer()->sole()->settled_at === null, 'Backing out isolation forced settlement');
+                        ensure($wallet->summary($actor->public_id, 'live')['reserved_minor'] === 100, 'Back-out released funds before Available');
+                        $tick();
+                        $event('status_notification', ['connector_id' => 1, 'status' => 'Available', 'connection_id' => $socket]);
+                        $monitor->reconcile($id);
+                        $recovery->assertNoRecovery((string) $station->getKey(), (string) $connector->getKey());
+                        ensure($session->refresh()->state->value === 'cancelled', 'Back-out did not reconcile actual idle');
+                        ensure($wallet->summary($actor->public_id, 'live')['available_minor'] === 100, 'Back-out unused funds not released once');
                     } else {
                         ensure($session->refresh()->state->value === 'cancelled', 'Isolation not reconciled');
                         ensure($wallet->summary($actor->public_id, 'live')['available_minor'] === 100, 'Unused hold not released once');
@@ -203,4 +221,4 @@ try {
     Carbon\Carbon::setTestNow();
 }
 ensure(! Tenant::query()->whereIn('id', $tenantIds)->exists(), 'Probe records persisted');
-echo json_encode(['pending_recovery' => 'verified', 'isolation_release_once' => true, 'scheduled_hold_retained' => true, 'explicit_restore' => true, 'late_start_stop_once' => true, 'rolled_back' => true]);
+echo json_encode(['pending_recovery' => 'verified', 'isolation_release_once' => true, 'scheduled_hold_retained' => true, 'scheduled_backout' => true, 'explicit_restore' => true, 'late_start_stop_once' => true, 'rolled_back' => true]);

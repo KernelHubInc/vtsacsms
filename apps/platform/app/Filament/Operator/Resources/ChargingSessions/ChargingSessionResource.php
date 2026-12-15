@@ -164,7 +164,6 @@ final class ChargingSessionResource extends Resource
                 $isolation = $record->commands->first(fn (ChargerCommand $command): bool => $command->type->value === 'recover_pending_start');
                 if ($restore) {
                     return $isolation !== null && $isolation->dispatched_at !== null && $isolation->state->isTerminal()
-                        && in_array($record->state->value, ['completed', 'cancelled', 'failed', 'expired'], true)
                         && $isolation->state->value !== 'rejected' && ! $isolation->recoveryTransitions->contains('to_state', 'restored');
                 }
 
