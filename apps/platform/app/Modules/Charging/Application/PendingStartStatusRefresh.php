@@ -100,7 +100,7 @@ final readonly class PendingStartStatusRefresh
 
     private function eligible(ChargingSession $session): bool
     {
-        if (! config('features.pending_start_status_refresh') || $session->cancellation_reason !== 'customer_cancel_requested'
+        if (! config('features.pending_start_status_refresh') || ! in_array($session->cancellation_reason, PendingStartRecovery::CANCELLATION_REASONS, true)
             || ! in_array($session->state->value, ['requested', 'authorizing', 'authorized', 'starting'], true)
             || $session->started_at !== null || $session->protocol_transaction_id !== null
             || $session->meter_start_wh !== null || $session->energy_wh !== 0 || $session->start_deadline_at === null) {

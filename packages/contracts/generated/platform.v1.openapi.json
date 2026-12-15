@@ -7394,7 +7394,9 @@
             "enum": [
               "remote_start",
               "remote_stop",
-              "refresh_status"
+              "refresh_status",
+              "recover_pending_start",
+              "restore_recovery_connector"
             ]
           },
           "state": {

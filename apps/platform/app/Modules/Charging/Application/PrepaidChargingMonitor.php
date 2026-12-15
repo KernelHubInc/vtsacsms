@@ -31,6 +31,7 @@ final readonly class PrepaidChargingMonitor
         DB::transaction(function () use ($sessionId): void {
             $session = ChargingSession::query()->whereKey($sessionId)->lockForUpdate()->firstOrFail();
             $owner = CustomerChargingSession::query()->where('session_id', $sessionId)->lockForUpdate()->firstOrFail();
+            app(PendingStartRecovery::class)->advance($session);
             if ($owner->settled_at !== null) {
                 if ($owner->payment_state === 'captured' && $session->state->value === 'completed'
                     && $session->finalization_outcome === 'complete') {
@@ -44,9 +45,10 @@ final readonly class PrepaidChargingMonitor
 
                 return;
             }
-            if ($this->cancelConfirmedIdleStart($session)) {
+            if ($this->cancelConfirmedIdleStart($session) || app(PendingStartRecovery::class)->confirmIsolation($session)) {
                 $this->wallet->settle((string) $owner->subject_id, 'live', $sessionId, 0, $owner->payer_account_id);
                 $owner->forceFill(['payment_state' => 'not_required', 'settled_at' => now('UTC')])->save();
+                app(PendingStartRecovery::class)->advance($session);
 
                 return;
             }
@@ -91,7 +93,7 @@ final readonly class PrepaidChargingMonitor
 
                 return;
             }
-            if ($session->cancellation_reason === 'customer_cancel_requested'
+            if (in_array($session->cancellation_reason, PendingStartRecovery::CANCELLATION_REASONS, true)
                 && in_array($session->state->value, ['starting', 'charging', 'suspended_by_ev', 'suspended_by_evse'], true)) {
                 $attempts = ChargerCommand::query()->where('session_id', $sessionId)->where('reason_code', 'driver.cancel_pending_start')->count();
                 if ($session->protocol_transaction_id === null || $attempts >= 3) {
@@ -228,7 +230,7 @@ final readonly class PrepaidChargingMonitor
 
     private function cancelConfirmedIdleStart(ChargingSession $session): bool
     {
-        if ($session->cancellation_reason !== 'customer_cancel_requested'
+        if (! in_array($session->cancellation_reason, PendingStartRecovery::CANCELLATION_REASONS, true)
             || ! in_array($session->state->value, ['requested', 'authorizing', 'authorized', 'starting'], true)
             || $session->started_at !== null || $session->protocol_transaction_id !== null
             || $session->meter_start_wh !== null || $session->energy_wh !== 0

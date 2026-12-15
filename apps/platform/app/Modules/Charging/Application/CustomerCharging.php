@@ -313,7 +313,7 @@ final readonly class CustomerCharging
             'stopped_at' => $session->stopped_at?->toISOString(), 'start_deadline_at' => $session->start_deadline_at?->toISOString(),
             'updated_at' => $session->updated_at?->toISOString(), 'aggregate_version' => (int) $session->aggregate_version,
             'failure_reason' => $session->failure_reason, 'anomaly_flags' => $session->anomaly_flags,
-            'cancellation_requested' => $session->cancellation_reason === 'customer_cancel_requested',
+            'cancellation_requested' => in_array($session->cancellation_reason, PendingStartRecovery::CANCELLATION_REASONS, true),
             'payment_state' => $owner->payment_state, 'reserved_budget_minor' => (int) $owner->budget_minor,
             ...($owner->spending_ceiling_minor === null ? [] : ['spending_ceiling_minor' => $owner->spending_ceiling_minor]),
             'attribution' => $quote->disclosure['attribution'] ?? ['driver_id' => $owner->subject_id, 'payer' => 'Personal prepaid wallet'],

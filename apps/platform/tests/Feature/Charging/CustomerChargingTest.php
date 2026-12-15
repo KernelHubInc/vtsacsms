@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Charging;
 
+use App\Filament\Operator\Resources\ChargingSessions\Pages\ListChargingSessions;
 use App\Models\User;
 use App\Modules\Assets\Application\DriverVehicles;
 use App\Modules\Assets\Domain\Models\ChargingCurrentType;
@@ -21,6 +22,7 @@ use App\Modules\Charging\Application\Gateway\GatewayCommandResult;
 use App\Modules\Charging\Application\ManualSessionReviewService;
 use App\Modules\Charging\Application\MeterValueService;
 use App\Modules\Charging\Application\OcppEventConsumer;
+use App\Modules\Charging\Application\PendingStartRecovery;
 use App\Modules\Charging\Application\PendingStartStatusRefresh;
 use App\Modules\Charging\Application\PrepaidChargingMonitor;
 use App\Modules\Charging\Domain\Models\AuthorizationToken;
@@ -43,6 +45,9 @@ use App\Modules\Notifications\Mail\ChargingSummaryMail;
 use App\Modules\Organizations\Application\ChargingAccounts;
 use App\Modules\Organizations\Domain\ChargingAccountRole;
 use App\Modules\Organizations\Domain\Models\Membership;
+use App\Modules\Organizations\Domain\PermissionKey;
+use App\Modules\Organizations\Domain\ResourceScope;
+use App\Modules\Organizations\Domain\ScopeType;
 use App\Modules\Tariffs\Application\PortalPricing;
 use App\Modules\Tariffs\Application\TariffManagementService;
 use App\Modules\Tariffs\Domain\Models\PlatformFeePolicy;
@@ -50,18 +55,196 @@ use App\Modules\Tenancy\Application\CurrentTenant;
 use App\Modules\Tenancy\Application\Queue\TenantJobEnvelope;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\TenantSecurityTestCase;
 
 final class CustomerChargingTest extends TenantSecurityTestCase
 {
+    public function test_pending_recovery_admin_and_operator_actions_require_confirmation_and_hide_invalid_remote_stop(): void
+    {
+        $this->pendingRecoveryFixture(function (User $actor, Connector $connector, ChargingSession $session): void {
+            $this->actingAs($actor);
+            foreach (['admin', 'operator'] as $panel) {
+                Filament::setCurrentPanel(Filament::getPanel($panel));
+                Livewire::test(ListChargingSessions::class)
+                    ->assertTableActionVisible('recoverPendingStart', $session)
+                    ->assertTableActionHidden('remoteStop', $session)
+                    ->assertTableActionHidden('restoreRecoveryConnector', $session)
+                    ->callTableAction('recoverPendingStart', $session, data: ['reason' => 'Recover pending session safely.', 'confirmed' => false])
+                    ->assertHasTableActionErrors(['confirmed']);
+            }
+            self::assertSame(0, ChargerCommand::query()->where('reason_code', PendingStartRecovery::CHECK_REASON)->count());
+            DB::table('role_permissions')->where('permission_key', PermissionKey::ChargingRemoteCommand->value)->delete();
+            Livewire::test(ListChargingSessions::class)->assertTableActionHidden('recoverPendingStart', $session);
+            $this->expectException(HttpException::class);
+            app(PendingStartRecovery::class)->request($actor, $session, ['reason' => 'Attempt without authorization.', 'confirmed' => true]);
+        });
+    }
+
+    public function test_pending_recovery_denies_foreign_tenant_context_and_missing_confirmation(): void
+    {
+        $foreign = $this->createTenant('foreign-recovery-context');
+        $this->pendingRecoveryFixture(function (User $actor, Connector $connector, ChargingSession $session) use ($foreign): void {
+            $recovery = app(PendingStartRecovery::class);
+            try {
+                $recovery->request($actor, $session, ['reason' => 'Recovery without explicit confirmation.']);
+                self::fail('Confirmation is required.');
+            } catch (ValidationException $exception) {
+                self::assertArrayHasKey('confirmed', $exception->errors());
+            }
+            $context = app(CurrentTenant::class)->get();
+            app(CurrentTenant::class)->clear();
+            try {
+                $this->withinTenant($foreign, $actor, function () use ($actor, $session, $recovery): void {
+                    self::assertFalse($recovery->canOperate($actor, $session));
+                    $this->expectException(HttpException::class);
+                    $recovery->request($actor, $session, ['reason' => 'Attempt across tenant boundary.', 'confirmed' => true]);
+                });
+            } finally {
+                app(CurrentTenant::class)->establish($context);
+            }
+        });
+    }
+
+    public function test_operator_pending_recovery_releases_only_confirmed_isolation_and_requires_explicit_restore(): void
+    {
+        $this->pendingRecoveryFixture(function (User $actor, Connector $connector, ChargingSession $session, string $tenant, string $socket): void {
+            $recovery = app(PendingStartRecovery::class);
+            $data = ['reason' => 'Recover a stuck pending start without unplugging.', 'confirmed' => true];
+            $check = $recovery->request($actor, $session, $data);
+            self::assertSame($check->id, $recovery->request($actor, $session, $data)->id);
+            self::assertSame(0, AuthorizationToken::query()->whereNull('revoked_at')->count());
+            $this->dispatchRecovery($check);
+            self::assertSame(0, ChargerCommand::query()->where('type', 'recover_pending_start')->count());
+            $this->travel(1)->seconds();
+            $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+            $isolation = ChargerCommand::query()->where('type', 'recover_pending_start')->sole();
+            self::assertSame(['connector_id' => 1, 'type' => 'Inoperative'], $isolation->payload);
+            $this->dispatchRecovery($isolation);
+            app(PrepaidChargingMonitor::class)->reconcile((string) $session->getKey());
+            self::assertNull($session->customer()->sole()->settled_at, 'Accepted alone must never release the hold.');
+            $this->travel(1)->seconds();
+            $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
+            app(PrepaidChargingMonitor::class)->reconcile((string) $session->getKey());
+            app(PrepaidChargingMonitor::class)->reconcile((string) $session->getKey());
+            self::assertSame('cancelled', $session->refresh()->state->value);
+            self::assertNotNull($session->customer()->sole()->settled_at);
+            self::assertSame(100, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['available_minor']);
+            self::assertSame(0, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
+            $this->assertDatabaseCount('charge_detail_records', 0);
+            $this->assertDatabaseCount('charging_email_deliveries', 0);
+            try {
+                $recovery->assertNoRecovery($session->charging_station_id, $session->connector_id);
+                self::fail('Isolation must fence new starts until an explicit confirmed return.');
+            } catch (ValidationException $exception) {
+                self::assertArrayHasKey('reason', $exception->errors());
+            }
+            $restoreCheck = $recovery->request($actor, $session, $data, restore: true);
+            $this->dispatchRecovery($restoreCheck);
+            $this->travel(1)->seconds();
+            $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Unavailable', 'connection_id' => $socket]);
+            $restore = ChargerCommand::query()->where('type', 'restore_recovery_connector')->sole();
+            self::assertSame(['connector_id' => 1, 'type' => 'Operative'], $restore->payload);
+            $this->dispatchRecovery($restore);
+            $this->travel(1)->seconds();
+            $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+            $recovery->assertNoRecovery($session->charging_station_id, $session->connector_id);
+            $recovery->advance($session);
+            self::assertSame(1, $isolation->recoveryTransitions()->where('to_state', 'restored')->count());
+            self::assertSame(1, ChargerCommand::query()->where('type', 'remote_start')->count());
+            self::assertSame(0, ChargerCommand::query()->whereIn('type', ['remote_stop', 'restart_charger', 'unlock_connector'])->count());
+        });
+    }
+
+    #[DataProvider('pendingRecoveryFailures')]
+    public function test_operator_pending_recovery_keeps_funds_for_uncertain_or_unsafe_evidence(string $case): void
+    {
+        $this->pendingRecoveryFixture(function (User $actor, Connector $connector, ChargingSession $session, string $tenant, string $socket) use ($case): void {
+            $recovery = app(PendingStartRecovery::class);
+            $check = $recovery->request($actor, $session, ['reason' => 'Test guarded pending-start recovery.', 'confirmed' => true]);
+            $this->dispatchRecovery($check);
+            $this->travel(1)->seconds();
+            $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+            $isolation = ChargerCommand::query()->where('type', 'recover_pending_start')->sole();
+            if ($case === 'revoked role') {
+                DB::table('role_permissions')->where('permission_key', PermissionKey::ChargingRemoteCommand->value)->delete();
+            } elseif ($case === 'changed socket') {
+                StationConnection::query()->update(['connection_id' => (string) Str::ulid()]);
+            } elseif ($case === 'connector zero') {
+                $isolation->update(['payload' => ['connector_id' => 0, 'type' => 'Inoperative']]);
+            } elseif ($case === 'late start') {
+                $this->event($tenant, $connector, 'start_transaction', ['connector_id' => 1, 'protocol_transaction_id' => 998, 'meter_start_wh' => 1000, 'authorization_status' => 'Accepted', 'connection_id' => $socket]);
+            }
+            $blocked = in_array($case, ['revoked role', 'changed socket', 'connector zero', 'late start'], true);
+            $this->dispatchRecovery($isolation, $case === 'scheduled' ? 'Scheduled' : ($case === 'rejected' ? 'Rejected' : 'Accepted'), $blocked, $case === 'timeout');
+            $this->travel(1)->seconds();
+            if ($case !== 'changed socket') {
+                $this->event($tenant, $connector, 'status_notification', ['connector_id' => 1,
+                    'status' => $case === 'still preparing' ? 'Preparing' : 'Unavailable', 'connection_id' => $socket]);
+            }
+            if ($case === 'stale status') {
+                $this->travel(301)->seconds();
+                $this->event($tenant, $connector, 'heartbeat', ['connection_id' => $socket]);
+            }
+            app(PrepaidChargingMonitor::class)->reconcile((string) $session->getKey());
+            self::assertNull($session->customer()->sole()->settled_at);
+            self::assertSame(100, app(PrepaidWallet::class)->summary($actor->public_id, 'live')['reserved_minor']);
+            if ($case === 'late start') {
+                self::assertSame(1, ChargerCommand::query()->where('type', 'remote_stop')->count(), 'A late transaction must use the existing stop path.');
+            }
+        });
+    }
+
+    /** @return array<string,array{string}> */
+    public static function pendingRecoveryFailures(): array
+    {
+        return array_combine($cases = ['scheduled', 'rejected', 'timeout', 'still preparing', 'stale status', 'revoked role', 'changed socket', 'connector zero', 'late start'], array_map(fn (string $case): array => [$case], $cases));
+    }
+
+    private function dispatchRecovery(ChargerCommand $command, string $response = 'Accepted', bool $blocked = false, bool $timeout = false): void
+    {
+        $gateway = $this->createMock(GatewayCommandClient::class);
+        $gateway->expects($blocked ? self::never() : self::once())->method('dispatch')
+            ->willReturn(new GatewayCommandResult($timeout ? 'timed_out' : 'completed', ['status' => $response], null));
+        $context = app(CurrentTenant::class)->get();
+        $job = new DispatchChargerCommand($command->id, new TenantJobEnvelope(jobId: (string) Str::ulid(), schemaVersion: 1,
+            tenantId: $context->tenantId, actorType: $context->actorType, actorId: $context->actorId,
+            correlationId: $context->correlationId, causationId: $command->id));
+        $job->handle($gateway, app(ChargerCommandStateMachine::class), app(CommandOutcomeService::class));
+        $job->handle($gateway, app(ChargerCommandStateMachine::class), app(CommandOutcomeService::class));
+        self::assertTrue($command->refresh()->state->isTerminal());
+    }
+
+    private function pendingRecoveryFixture(\Closure $operation): void
+    {
+        config(['features.pending_start_recovery' => true, 'features.remote_charging' => true, 'features.ocpp' => true]);
+        $actor = $this->createUser();
+        $tenant = $this->createTenant('pending-recovery');
+        $this->withinTenant($tenant, $actor, function () use ($actor, $tenant, $operation): void {
+            $connector = $this->fixture($actor);
+            $role = $this->createRole($tenant, 'recovery', [PermissionKey::ChargingRemoteCommand, PermissionKey::ChargingSessionView, PermissionKey::AssetView]);
+            $this->assignDirectly($tenant, Membership::query()->where('user_id', $actor->id)->sole(), $role, new ResourceScope(ScopeType::Site, $connector->evse->station->site_id));
+            $service = app(CustomerCharging::class);
+            $quote = $service->prepare($actor->public_id, (string) $connector->getKey());
+            $session = $service->start($actor->public_id, $quote['quote']['id'], (string) $connector->getKey(), 'pending-recovery-start');
+            ChargerCommand::query()->where('session_id', $session->id)->sole()->update(['state' => 'acknowledged', 'dispatched_at' => now('UTC')]);
+            $this->travel(181)->seconds();
+            $socket = (string) Str::ulid();
+            $this->event((string) $tenant->id, $connector, 'status_notification', ['connector_id' => 1, 'status' => 'Preparing', 'connection_id' => $socket]);
+            $operation($actor, $connector, $session->refresh(), (string) $tenant->id, $socket);
+        });
+    }
+
     #[DataProvider('suspendedSettlementCases')]
     public function test_confirmed_stop_after_ev_suspension_settles_once_and_queues_one_receipt(string $case, bool $settles): void
     {

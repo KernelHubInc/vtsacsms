@@ -19,6 +19,14 @@ final readonly class CommandOutcomeService
 
     public function apply(ChargerCommand $command): void
     {
+        if ($command->type->isPendingRecoveryControl() || $command->reason_code === PendingStartRecovery::CHECK_REASON) {
+            $session = $command->session()->first();
+            if ($session !== null) {
+                app(PendingStartRecovery::class)->advance($session);
+            }
+
+            return;
+        }
         if ($command->type->isStationControl() || $command->type === ChargerCommandType::RefreshStatus) {
             return;
         }

@@ -196,6 +196,8 @@ Customer cancellation before dispatch prevents command delivery and cancels the 
 
 ### Confirmed-idle recovery (2026-10-17)
 
+An authorized operator may also attempt connector-specific isolation for an expired unconfirmed start. This records `operator_cancel_requested` and revokes the original token; it does not itself cancel the session. Accepted isolation plus fresh Unavailable and the absence of transaction/meter evidence allow cancellation with `operator_recovery_isolation_confirmed` and the existing zero-cost Billing settlement. A separate durable connector fence remains until explicitly returned to service. Scheduled/ambiguous outcomes preserve the hold. See [ADR 0050](decisions/0050-operator-pending-start-isolation.md).
+
 A pending cancellation now revokes its unused session authorization token. The prepaid monitor can resolve an ambiguous start as `CANCELLED` with reason `customer_cancelled_after_idle_confirmation` when all of these conditions hold:
 
 - The start command is terminal and at least 60 seconds have passed beyond both command expiry and the session start deadline.

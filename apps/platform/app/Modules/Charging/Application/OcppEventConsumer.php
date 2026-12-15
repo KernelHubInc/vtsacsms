@@ -277,6 +277,7 @@ final readonly class OcppEventConsumer
             return;
         }
         $this->idle->observe($connector->connectorId, mb_strtolower((string) ($data['status'] ?? '')), $data['connection_id'] ?? null, $sourceAt);
+        app(PendingStartRecovery::class)->advanceForConnector($connector->stationId, $connector->connectorId);
         $faultCode = $data['error_code'] ?? $data['vendor_error_code'] ?? null;
         $this->faults->observe(
             (string) $event['event_id'],

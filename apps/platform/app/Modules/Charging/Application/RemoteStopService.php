@@ -50,8 +50,8 @@ final readonly class RemoteStopService
         $expiresAt = CarbonImmutable::now('UTC')->addSeconds(max(10, (int) config('services.ocpp_gateway.timeout_seconds', 20) + 5));
         $result = DB::transaction(function () use ($session, $idempotencyKey, $context, $expiresAt, $spendingLimit, $cancelPendingStart): RemoteCommandResult {
             $locked = ChargingSession::query()->whereKey($session->getKey())->lockForUpdate()->firstOrFail();
-            if ($cancelPendingStart && $locked->cancellation_reason !== 'customer_cancel_requested') {
-                throw new DomainException('A recorded customer cancellation is required.');
+            if ($cancelPendingStart && ! in_array($locked->cancellation_reason, PendingStartRecovery::CANCELLATION_REASONS, true)) {
+                throw new DomainException('A recorded cancellation is required.');
             }
             // Re-check after acquiring the aggregate lock so concurrent retries return the committed intent.
             $existing = ChargerCommand::query()->where('idempotency_key', $idempotencyKey)->first();

@@ -528,6 +528,27 @@ async def test_registered_charger_is_bound_to_its_enrolled_tenant() -> None:
         ("ocpp1.6", "UnlockConnector", {"connector_id": 1}, "Unlocked", {"connectorId": 1}),
         (
             "ocpp1.6",
+            "ChangeAvailability",
+            {"connector_id": 1, "type": "Inoperative"},
+            "Accepted",
+            {"connectorId": 1, "type": "Inoperative"},
+        ),
+        (
+            "ocpp1.6",
+            "ChangeAvailability",
+            {"connector_id": 1, "type": "Inoperative"},
+            "Scheduled",
+            {"connectorId": 1, "type": "Inoperative"},
+        ),
+        (
+            "ocpp1.6",
+            "ChangeAvailability",
+            {"connector_id": 1, "type": "Operative"},
+            "Accepted",
+            {"connectorId": 1, "type": "Operative"},
+        ),
+        (
+            "ocpp1.6",
             "TriggerMessage",
             {"requested_message": "StatusNotification", "connector_id": 1},
             "Accepted",

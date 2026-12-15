@@ -79,6 +79,7 @@ final readonly class RemoteStartService
 
             app(GatewayStationQuery::class)->validateAndLock($connector->stationId, $connector->chargePointIdentity, $connector->protocol);
             app(StationRecovery::class)->assertNoRecovery($connector->stationId);
+            app(PendingStartRecovery::class)->assertNoRecovery($connector->stationId, $connector->connectorId);
             $status = ConnectorStatus::query()->where('connector_id', $connector->connectorId)->lockForUpdate()->first();
             // A concurrent request can commit while this transaction waits for the connector lock.
             $existing = ChargerCommand::query()->where('idempotency_key', $idempotencyKey)->first();

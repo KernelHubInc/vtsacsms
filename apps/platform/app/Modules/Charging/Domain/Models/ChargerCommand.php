@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property string $id
@@ -64,6 +65,12 @@ final class ChargerCommand extends Model
     public function session(): BelongsTo
     {
         return $this->belongsTo(ChargingSession::class, 'session_id');
+    }
+
+    /** @return HasMany<ChargingStateTransition, $this> */
+    public function recoveryTransitions(): HasMany
+    {
+        return $this->hasMany(ChargingStateTransition::class, 'aggregate_id')->where('aggregate_type', 'recovery');
     }
 
     public function targetsTransaction(ChargingSession $session): bool

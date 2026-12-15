@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'pending_start_recovery' => (bool) env('FEATURE_PENDING_START_RECOVERY', false),
     'pending_start_status_refresh' => (bool) env('FEATURE_PENDING_START_STATUS_REFRESH', false),
     'ocpp' => (bool) env('FEATURE_OCPP', false),
     'remote_charging' => (bool) env('FEATURE_REMOTE_CHARGING', false),

@@ -130,6 +130,9 @@ final readonly class StationRecovery
     {
         $connection = app(StationConnectionQuery::class)->forStations([$stationId])[$stationId] ?? null;
         $connectors = app(ConnectorSnapshotQuery::class)->forStation($stationId);
+        foreach ($connectors as $connector) {
+            app(PendingStartRecovery::class)->assertNoRecovery($stationId, $connector->connectorId);
+        }
         $busy = ChargingSession::query()->where('charging_station_id', $stationId)
             ->whereNotIn('state', ['completed', 'failed', 'cancelled', 'expired'])->exists();
         $reserved = ConnectorReservation::query()->whereIn('connector_id', array_map(fn ($item): string => $item->connectorId, $connectors))

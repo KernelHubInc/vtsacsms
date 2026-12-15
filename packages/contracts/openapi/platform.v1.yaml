@@ -2086,7 +2086,7 @@ components:
       properties:
         id: {$ref: '#/components/schemas/Ulid'}
         session_id: {$ref: '#/components/schemas/Ulid'}
-        type: {type: string, enum: [remote_start, remote_stop, refresh_status]}
+        type: {type: string, enum: [remote_start, remote_stop, refresh_status, recover_pending_start, restore_recovery_connector]}
         state: {type: string, enum: [requested, dispatched, acknowledged, rejected, timed_out, delivery_unknown, expired]}
         correlation_id: {$ref: '#/components/schemas/Ulid'}
         expires_at: {type: string, format: date-time}

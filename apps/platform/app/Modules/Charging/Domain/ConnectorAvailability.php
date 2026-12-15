@@ -24,7 +24,7 @@ enum ConnectorAvailability: string
             self::Available => [self::Reserved, self::Occupied, self::Unavailable, self::Faulted, self::Offline, self::Unknown],
             self::Reserved => [self::Available, self::Occupied, self::Unavailable, self::Faulted, self::Offline, self::Unknown],
             self::Occupied => [self::Available, self::Reserved, self::Unavailable, self::Faulted, self::Offline, self::Unknown],
-            self::Unavailable => [self::Available, self::Reserved, self::Faulted, self::Offline, self::Unknown],
+            self::Unavailable => [self::Available, self::Occupied, self::Reserved, self::Faulted, self::Offline, self::Unknown],
             self::Faulted => [self::Available, self::Unavailable, self::Offline, self::Unknown],
             self::Offline => [self::Available, self::Reserved, self::Occupied, self::Unavailable, self::Faulted, self::Unknown],
             self::Unknown => self::cases(),

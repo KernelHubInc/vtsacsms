@@ -8,6 +8,7 @@ use App\Modules\Assets\Application\GatewayStationQuery;
 use App\Modules\Charging\Application\ChargerCommandStateMachine;
 use App\Modules\Charging\Application\CommandOutcomeService;
 use App\Modules\Charging\Application\Gateway\GatewayCommandClient;
+use App\Modules\Charging\Application\PendingStartRecovery;
 use App\Modules\Charging\Application\PendingStartStatusRefresh;
 use App\Modules\Charging\Application\StationRecovery;
 use App\Modules\Charging\Domain\ChargerCommandState;
@@ -75,7 +76,7 @@ final class DispatchChargerCommand implements ShouldQueue, TenantServiceJob
         }
 
         return $command->reason_code === 'prepaid.spending_limit_or_stale_meter'
-            || ($command->reason_code === 'driver.cancel_pending_start' && $session->cancellation_reason === 'customer_cancel_requested');
+            || ($command->reason_code === 'driver.cancel_pending_start' && in_array($session->cancellation_reason, PendingStartRecovery::CANCELLATION_REASONS, true));
     }
 
     public function handle(
@@ -107,7 +108,16 @@ final class DispatchChargerCommand implements ShouldQueue, TenantServiceJob
                     return null;
                 }
             }
-            if ($command->type === ChargerCommandType::RefreshStatus
+            if ($command->type->isPendingRecoveryControl() || $command->reason_code === PendingStartRecovery::CHECK_REASON) {
+                try {
+                    app(PendingStartRecovery::class)->validateDispatch($command);
+                } catch (AuthorizationException|ModelNotFoundException|ValidationException|HttpExceptionInterface $exception) {
+                    $states->transition($command, ChargerCommandState::Rejected, 'pending_recovery_precondition_changed');
+
+                    return null;
+                }
+            }
+            if ($command->type === ChargerCommandType::RefreshStatus && $command->reason_code !== PendingStartRecovery::CHECK_REASON
                 && ! app(PendingStartStatusRefresh::class)->authorizes($command)) {
                 $states->transition($command, ChargerCommandState::Rejected, 'pending_start_status_precondition_changed');
 
@@ -119,6 +129,10 @@ final class DispatchChargerCommand implements ShouldQueue, TenantServiceJob
                 $states->transition($command, ChargerCommandState::Rejected, 'stop_target_no_longer_active');
 
                 return null;
+            }
+            if ($command->type->isPendingRecoveryControl() || $command->reason_code === PendingStartRecovery::CHECK_REASON) {
+                // The SQL datetime format can discard subsecond precision; JSON retains the freshness boundary.
+                $command->forceFill(['expected_state' => [...$command->expected_state, 'recovery_dispatched_at' => now('UTC')->toISOString()]])->save();
             }
             $states->transition($command, ChargerCommandState::Dispatched, 'gateway_dispatch_started');
 
@@ -193,7 +207,7 @@ final class DispatchChargerCommand implements ShouldQueue, TenantServiceJob
 
         $accepted = $type === ChargerCommandType::UnlockConnector ? ['unlocked'] : ['accepted', 'scheduled'];
 
-        return (($status === null && ! $type->isStationControl() && $type !== ChargerCommandType::RefreshStatus) || in_array($status, $accepted, true))
+        return (($status === null && ! $type->isStationControl() && ! $type->isPendingRecoveryControl() && $type !== ChargerCommandType::RefreshStatus) || in_array($status, $accepted, true))
             ? [ChargerCommandState::Acknowledged, 'charger_acknowledged_command']
             : [ChargerCommandState::Rejected, 'charger_rejected_command'];
     }

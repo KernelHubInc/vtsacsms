@@ -30,6 +30,8 @@ The scheduled `charging:expire-operations` workflow re-checks persisted state un
 
 ## Unresolved decisions
 
+Operator-controlled `recover_pending_start` and `restore_recovery_connector` use connector-specific ChangeAvailability with a preceding fresh status check. Acknowledged Scheduled is not isolation evidence; only the actual Accepted response plus a fresh resulting status can complete the operation. The durable fence and explicit return-to-service workflow are defined in [ADR 0050](decisions/0050-operator-pending-start-isolation.md).
+
 Cancelled unconfirmed starts may use a bounded `refresh_status` command to request a connector-specific StatusNotification. Its response never changes session or payment state. See [ADR 0049](decisions/0049-pending-start-status-refresh.md) for tenant/connection guards, retry limits and the deployment gate.
 
 Automatic prepaid stops now use the narrowly authorized service-job contract and bounded recovery described in [ADR 0029](decisions/0029-automatic-prepaid-stop-recovery.md). Each retry is a new intent for the same transaction; expired/terminal intents are never reopened. Acknowledged/ambiguous stops require fresh continuing-flow evidence before another attempt, and stop confirmation remains physical transaction evidence. This does not authorize replay of remote starts or unrelated commands.

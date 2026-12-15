@@ -22,6 +22,7 @@ stateDiagram-v2
     AVAILABLE --> FAULTED
     AVAILABLE --> OFFLINE
     UNAVAILABLE --> AVAILABLE
+    UNAVAILABLE --> OCCUPIED: charger reports plugged-in Preparing after return to service
     UNAVAILABLE --> FAULTED
     UNAVAILABLE --> OFFLINE
     FAULTED --> AVAILABLE
@@ -35,6 +36,8 @@ stateDiagram-v2
 Remote start locks the latest projection and accepts only a fresh `AVAILABLE` connector. It creates a database-enforced single open reservation and transitions to `RESERVED` atomically. A physical transaction releases the orchestration reservation and transitions to `OCCUPIED`. A failed, cancelled, or expired pre-start workflow restores `AVAILABLE` only when the current projection is still `RESERVED` and no other unexpired reservation exists. Later charger facts always remain authoritative evidence.
 
 Every change appends transition evidence and emits `charging.connector.status_changed.v1`. Staleness is calculated from UTC `observed_at` and `stale_after_seconds`; stale data must not be presented as live availability.
+
+A physical Unavailable-to-Preparing report projects Occupied; it does not prove charging. During pending-start isolation, an independent durable recovery fence still blocks new starts until the explicit return-to-service operation is confirmed. See [ADR 0050](decisions/0050-operator-pending-start-isolation.md).
 
 
 Live station presence now gates reads of connector availability: explicit disconnect or
