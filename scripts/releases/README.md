@@ -1,0 +1,7 @@
+# Pending-start staging rollout
+
+`pending-start-staging.py` prepares a staging-only rollout from the checksum-pinned helper retained with the verified 14 December release. Transfer these tools through the existing authenticated private repository connection. The generator takes full source/tree hashes plus explicit private template, receipt-probe and output paths; it prints checksums rather than file contents. Existing release files with different contents are rejected.
+
+The generated helper retains the source/package/image checks, exact-commit CI gate, inactive-session preflight, environment preservation, rollback plan and receipt rendering check. It removes role synchronization and refuses production rollout. It also runs `scripts/probes/pending-start.php` against staging using synthetic, isolated tenant records inside a transaction that always rolls back. Queue, mail and gateway calls are faked. The probe confirms status acknowledgments retain funds, fresh idle evidence releases once, and late starts request one stop. It refuses non-demo deployments except a fresh SQLite in-memory test. No real charger or customer wallet is used.
+
+Deploy all application readers before activating `FEATURE_PENDING_START_STATUS_REFRESH`. Activation is a separate, verified environment change described in ADR 0049. Preserve the gateway's existing allowed actions when adding TriggerMessage. A physical charger test is still required; mocked gateway acceptance does not certify charger firmware support or the EV handshake.
